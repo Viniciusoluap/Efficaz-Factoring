@@ -45,6 +45,7 @@ export function montarDadosDocumentos(operacao: OperacaoCompleta) {
     fornecedorEmail: operacao.fornecedor?.email,
     fornecedorTelefone: operacao.fornecedor?.telefone ?? undefined,
     criadoEm: formatarDataHoraBR(operacao.criadoEm),
+    modeloContrato: operacao.modeloContrato,
   };
   const titulosPDF: TituloOperacaoPDF[] = operacao.titulos.map(t => ({
     numero: t.numero, tipo: t.tipo,
@@ -56,6 +57,7 @@ export function montarDadosDocumentos(operacao: OperacaoCompleta) {
   }));
   const titulosFornecedor: TituloFornecedorPDF[] = operacao.titulos.map(t => ({
     numero: t.numero, tipo: t.tipo, sacadoNome: t.sacadoNome, sacadoCpfCnpj: t.sacadoCpfCnpj,
+    emitenteNome: t.emitenteNome, emitenteCpfCnpj: t.emitenteCpfCnpj,
     dataVencimento: formatarDataBR(t.dataVencimento), prazo: t.prazo,
     valor: Number(t.valor), custoCedente: Number(t.custoCedente),
   }));

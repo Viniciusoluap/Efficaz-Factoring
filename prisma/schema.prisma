@@ -184,6 +184,8 @@ model Operacao {
   fornecedor     Fornecedor? @relation(fields: [fornecedorId], references: [id])
   observacoes    String?
   status         String      @default("ABERTA")
+  // 1 = contratos antigos (operações já existentes, ficam como estão); 2 = sigilo entre cliente e investidor
+  modeloContrato Int         @default(1)
   criadoEm      DateTime    @default(now())
   atualizadoEm  DateTime    @updatedAt
 
