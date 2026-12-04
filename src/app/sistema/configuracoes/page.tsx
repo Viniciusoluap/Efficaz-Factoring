@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Save, Settings, AlertCircle, CheckCircle, Info, Building2 } from 'lucide-react';
+import Link from 'next/link';
+import { Save, Settings, AlertCircle, CheckCircle, Info, Building2, Sparkles, ChevronRight } from 'lucide-react';
 
 const defaultForm = {
   nomeEmpresa: 'Efficaz Factoring',
@@ -106,6 +107,17 @@ export default function ConfiguracoesPage() {
 
   return (
     <div className="max-w-2xl space-y-5">
+      <Link href="/sistema/configuracoes/menina" className="flex items-center gap-3 bg-white rounded-2xl p-4 border border-gray-100 shadow-sm hover:border-blue-200 transition-colors">
+        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center shrink-0">
+          <Sparkles className="w-5 h-5 text-white" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="font-semibold text-gray-700 text-sm">Menina — Assistente de IA</p>
+          <p className="text-xs text-gray-500">Motor, chave do Claude, números do admin e operadores, consumo e histórico</p>
+        </div>
+        <ChevronRight className="w-5 h-5 text-gray-300" />
+      </Link>
+
       <form onSubmit={salvar} className="space-y-5">
         {/* Empresa */}
         <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm space-y-4">

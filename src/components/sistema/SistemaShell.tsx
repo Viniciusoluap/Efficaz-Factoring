@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Sidebar from './Sidebar';
 import Topbar from './Topbar';
+import MeninaChat from './MeninaChat';
 
 export default function SistemaShell({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -16,6 +17,7 @@ export default function SistemaShell({ children }: { children: React.ReactNode }
           {children}
         </main>
       </div>
+      <MeninaChat />
     </div>
   );
 }

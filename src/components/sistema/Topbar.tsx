@@ -19,6 +19,7 @@ const titulos: Record<string, string> = {
   '/sistema/fornecedores/novo': 'Novo Fornecedor',
   '/sistema/relatorios': 'Relatórios',
   '/sistema/configuracoes': 'Configurações',
+  '/sistema/configuracoes/menina': 'Menina — Assistente de IA',
   '/sistema/portal': 'Meu Relatório',
   '/sistema/portal/titulos': 'Meus Títulos',
   '/sistema/portal/solicitacoes': 'Solicitações',
