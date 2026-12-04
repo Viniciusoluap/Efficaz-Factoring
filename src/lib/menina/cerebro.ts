@@ -62,6 +62,26 @@ export function clienteAnthropic(apiKey: string) {
   return new Anthropic({ apiKey, timeout: 45_000, maxRetries: 1 });
 }
 
+// A API aceita no máximo 20 ferramentas com strict: true. O modo estrito fica nas que gravam ou calculam
+// (argumentos precisam vir exatos); as consultas simples vão sem ele. A ordem é estável (cache de prompt).
+const LIMITE_STRICT = 20;
+const PRIORIDADE_STRICT = new Set([
+  'criar_operacao', 'prorrogar_titulo', 'registrar_pagamento_parcial', 'dar_baixa_titulo', 'agendar_lembrete',
+  'simular_operacao', 'simular_prorrogacao', 'calculadora', 'calcular_d2', 'dias_uteis', 'lembrar', 'esquecer',
+]);
+
+export function montarFerramentas(): Anthropic.Tool[] {
+  const todas = [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ESCRITA, ...FERRAMENTAS_MEMORIA];
+  let usados = 0;
+  return todas.map((f, i) => {
+    const { strict: _s, ...resto } = f;
+    const estrita = PRIORIDADE_STRICT.has(f.name) && usados < LIMITE_STRICT;
+    if (estrita) usados++;
+    const t: Anthropic.Tool = estrita ? { ...resto, strict: true } : resto;
+    return i === todas.length - 1 ? { ...t, cache_control: { type: 'ephemeral' } } : t;
+  });
+}
+
 export async function responder(e: EntradaMenina): Promise<{ resposta: string; custoUsd: number; ferramentas: string[] }> {
   const config = await lerConfig();
   if (!config.ativa) throw new MeninaIndisponivel('A Menina está desligada. O administrador pode ligá-la em Configurações › Menina.');
@@ -134,9 +154,7 @@ export async function responder(e: EntradaMenina): Promise<{ resposta: string; c
   }
 
   const ctx: Contexto = { solicitante: e.autor, papel: e.papel, canal: e.canal, conversaChave: e.conversaChave, memorias };
-  const ferramentas: Anthropic.Tool[] = [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ESCRITA, ...FERRAMENTAS_MEMORIA].map((f, i, arr) =>
-    i === arr.length - 1 ? { ...f, cache_control: { type: 'ephemeral' } } : f,
-  );
+  const ferramentas = montarFerramentas();
   const client = clienteAnthropic(config.anthropicApiKey);
   const uso: Uso = { entrada: 0, saida: 0, cacheLeitura: 0, cacheEscrita: 0 };
   const usadas: string[] = [];
