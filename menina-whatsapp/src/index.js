@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import makeWASocket, { DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion, isJidGroup, Browsers, downloadMediaMessage } from 'baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
-import { enviarStatus, enviarMensagem, pedirLembretes } from './ponte.js';
+import { enviarStatus, enviarMensagem, pedirLembretes, baixarDocumento } from './ponte.js';
 import { conteudo, tipoDe, textoDe, meusIds, chamouAMenina, telefoneDoRemetente } from './mensagens.js';
 
 const AUTH_DIR = process.env.AUTH_DIR || './auth';
@@ -109,6 +109,18 @@ async function baixarMidia(msg, m, tipo) {
   }
 }
 
+async function enviarDocumentos(jid, documentos) {
+  for (const d of documentos ?? []) {
+    try {
+      const pdf = await baixarDocumento(d.caminho);
+      await sock.sendMessage(jid, { document: pdf, mimetype: 'application/pdf', fileName: d.nomeArquivo, caption: d.legenda });
+    } catch (e) {
+      console.warn('[documento]', d.nomeArquivo, e.message);
+      await sock.sendMessage(jid, { text: `⚠️ Não consegui enviar ${d.nomeArquivo} (${e.message}). Baixe pela tela da operação.` }).catch(() => {});
+    }
+  }
+}
+
 // ─── Mensagens: uma fila por conversa, para responder na ordem ──────────────
 const filas = new Map();
 function enfileirar(chave, tarefa) {
@@ -154,6 +166,8 @@ async function tratar(msg) {
       if (r?.responder && r.texto) {
         await sock.sendMessage(jid, { text: r.texto }, grupo ? { quoted: msg } : undefined);
       }
+      // PDFs (contratos, promissórias…) logo depois do texto, na mesma conversa
+      await enviarDocumentos(jid, r?.documentos);
       for (const extra of r?.enviar ?? []) await executarComando({ tipo: 'enviar', dados: extra });
     } finally {
       clearTimeout(timer);

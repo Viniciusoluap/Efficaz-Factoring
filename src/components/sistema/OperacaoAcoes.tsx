@@ -55,7 +55,8 @@ export default function OperacaoAcoes({ operacao, titulosPDF, titulosFornecedor,
     setLoadingPdf(true);
     try {
       const cfg = await fetch('/api/configuracoes').then(lerJson).catch(() => null);
-      await gerarContratoOperacaoPDF(operacao, titulosPDF, cfg ?? undefined);
+      const doc = await gerarContratoOperacaoPDF(operacao, titulosPDF, cfg ?? undefined);
+      doc?.save(`contrato-operacao-${operacao.numero}.pdf`);
     } catch (e) {
       alert(`Não foi possível gerar o contrato: ${e instanceof Error ? e.message : 'erro desconhecido'}`);
     } finally {
@@ -67,7 +68,8 @@ export default function OperacaoAcoes({ operacao, titulosPDF, titulosFornecedor,
     setLoadingPdfForn(true);
     try {
       const cfg = await fetch('/api/configuracoes').then(lerJson).catch(() => null);
-      await gerarContratoFornecedorPDF(operacao, titulosFornecedor, cfg ?? undefined);
+      const doc = await gerarContratoFornecedorPDF(operacao, titulosFornecedor, cfg ?? undefined);
+      doc?.save(`contrato-fornecedor-${operacao.numero}.pdf`);
     } catch (e) {
       alert(`Não foi possível gerar o contrato do fornecedor: ${e instanceof Error ? e.message : 'erro desconhecido'}`);
     } finally {

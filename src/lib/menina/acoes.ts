@@ -325,6 +325,7 @@ export async function pendenciaAtual(conversaChave: string, solicitante: string)
 export async function executarPendencia(
   p: { id: string; acao: string; parametros: Prisma.JsonValue; solicitante: string },
   canal: string,
+  saida: { operacaoId?: string } = {},
 ): Promise<string> {
   // Marca antes de executar: um SIM repetido não executa duas vezes
   const marcada = await prisma.meninaPendencia.updateMany({ where: { id: p.id, status: 'AGUARDANDO' }, data: { status: 'EXECUTADA' } });
@@ -338,6 +339,7 @@ export async function executarPendencia(
       const r = await criarOperacao(par);
       resultado = r.body; sucesso = r.status < 300;
       texto = sucesso ? `✅ Operação *${r.body.numero}* criada com ${par.titulos.length} título(s).` : `❌ Não consegui criar a operação: ${r.body.error}`;
+      if (sucesso) saida.operacaoId = r.body.id;
     } else if (p.acao === 'prorrogar_titulo') {
       const r = await prorrogarTitulo(par.tituloId, { novaData: par.novaData, taxaCliente: par.taxaCliente, taxaFornecedor: par.taxaFornecedor });
       resultado = r.body; sucesso = r.status < 300;
