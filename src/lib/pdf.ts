@@ -62,6 +62,11 @@ function buildEmpresa(cfg?: EmpresaConfig) {
   return e;
 }
 
+/** Quantas linhas o maior dos nomes ocupa na largura dada (fonte atual do documento) */
+function linhasNome(doc: jsPDF, nomes: string[], largura: number): number {
+  return Math.max(1, ...nomes.map(n => doc.splitTextToSize(String(n ?? ''), largura).length));
+}
+
 function addPage(doc: jsPDF, y: number, limite = 265): { doc: jsPDF; y: number; newPage: boolean } {
   if (y > limite) {
     doc.addPage();
@@ -305,7 +310,8 @@ export async function gerarContratoPDF(dados: DadosTitulo, empresaConfig?: Empre
   doc.setTextColor(15, 23, 42);
   doc.text(EMPRESA.razaoSocial, L, y, { maxWidth: 78 });
   doc.text(dados.clienteNome ?? dados.emitenteNome, 112, y, { maxWidth: 78 });
-  y += 5;
+  // Nome longo quebra em mais linhas: desce o CPF/CNPJ na mesma medida
+  y += 5 + (linhasNome(doc, [EMPRESA.razaoSocial, dados.clienteNome ?? dados.emitenteNome], 78) - 1) * 3.5;
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
@@ -325,7 +331,7 @@ export async function gerarContratoPDF(dados: DadosTitulo, empresaConfig?: Empre
     y += 6;
     doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(15, 23, 42);
     doc.text(dados.clienteRepresentanteNome, L, y, { maxWidth: 78 });
-    y += 5;
+    y += 5 + (linhasNome(doc, [dados.clienteRepresentanteNome], 78) - 1) * 3.5;
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(110, 110, 130);
     doc.text(`CPF: ${formatarCpfCnpj(dados.clienteRepresentanteCpf)}`, L, y);
     y += 5;
@@ -667,7 +673,7 @@ export async function gerarContratoOperacaoPDF(operacao: OperacaoPDF, titulos: T
   doc.setTextColor(15, 23, 42);
   doc.text(EMPRESA.razaoSocial, L, y, { maxWidth: 78 });
   doc.text(cedenteName, 112, y, { maxWidth: 78 });
-  y += 5;
+  y += 5 + (linhasNome(doc, [EMPRESA.razaoSocial, cedenteName], 78) - 1) * 3.5;
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
@@ -687,7 +693,7 @@ export async function gerarContratoOperacaoPDF(operacao: OperacaoPDF, titulos: T
     y += 6;
     doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(15, 23, 42);
     doc.text(operacao.clienteRepresentanteNome, L, y, { maxWidth: 78 });
-    y += 5;
+    y += 5 + (linhasNome(doc, [operacao.clienteRepresentanteNome], 78) - 1) * 3.5;
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(110, 110, 130);
     doc.text(`CPF: ${formatarCpfCnpj(operacao.clienteRepresentanteCpf)}`, L, y);
     y += 5;
@@ -929,7 +935,7 @@ export async function gerarContratoFornecedorPDF(
   doc.text(operacao.fornecedorNome ?? 'CESSIONÁRIO', cols[0] + colW / 2, y, { align: 'center', maxWidth: colW });
   doc.text(operacao.clienteNome ?? 'CEDENTE', cols[1] + colW / 2, y, { align: 'center', maxWidth: colW });
   doc.text(EMPRESA.razaoSocial, cols[2] + colW / 2, y, { align: 'center', maxWidth: colW });
-  y += 5;
+  y += 5 + (linhasNome(doc, [operacao.fornecedorNome ?? 'CESSIONÁRIO', operacao.clienteNome ?? 'CEDENTE', EMPRESA.razaoSocial], colW) - 1) * 3.2;
   doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(100, 110, 130);
   doc.text(`CPF/CNPJ: ${formatarCpfCnpj(operacao.fornecedorCpfCnpj ?? '—')}`, cols[0] + colW / 2, y, { align: 'center' });
   doc.text(`CPF/CNPJ: ${formatarCpfCnpj(operacao.clienteCpfCnpj ?? '—')}`, cols[1] + colW / 2, y, { align: 'center' });
@@ -1073,10 +1079,15 @@ function gerarPaginaPromissoria(doc: jsPDF, t: TituloDocumentoItem, clienteNome?
   y += linhasProm.length * 4 + 8;
 
   // Quadro informativo
+  // Altura do quadro acompanha nomes que quebram em várias linhas
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+  const linhasQuadro = Math.max(doc.splitTextToSize(t.emitenteNome, 58).length, doc.splitTextToSize(t.sacadoNome, 52).length);
+  // Termina logo após a linha do CPF/CNPJ (a data de emissão fica abaixo do quadro)
+  const alturaQuadro = 17.5 + linhasQuadro * 3.8;
   doc.setFillColor(245, 248, 255);
-  doc.rect(L, y, W, 36, 'F');
+  doc.rect(L, y, W, alturaQuadro, 'F');
   doc.setDrawColor(210, 220, 235);
-  doc.rect(L, y, W, 36, 'S');
+  doc.rect(L, y, W, alturaQuadro, 'S');
   y += 5;
 
   const col1 = L + 3, col2 = L + 65, col3 = L + 120;
@@ -1088,7 +1099,8 @@ function gerarPaginaPromissoria(doc: jsPDF, t: TituloDocumentoItem, clienteNome?
   valueStyle();
   const emiNome = doc.splitTextToSize(t.emitenteNome, 58);
   doc.text(emiNome, col1, y);
-  const sacNome = doc.splitTextToSize(t.sacadoNome, 58);
+  // 52 mm: a coluna do vencimento começa 55 mm depois
+  const sacNome = doc.splitTextToSize(t.sacadoNome, 52);
   doc.text(sacNome, col2, y);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(15, 23, 42);
   doc.text(t.dataVencimento, col3, y);
@@ -1119,7 +1131,7 @@ function gerarPaginaPromissoria(doc: jsPDF, t: TituloDocumentoItem, clienteNome?
   y += 4;
   doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
   doc.text(sigNome, 105 + (100 - L) / 2, y, { align: 'center', maxWidth: 90 });
-  y += 4;
+  y += 4 + (linhasNome(doc, [sigNome], 90) - 1) * 3.5;
   doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(100, 110, 130);
   doc.text(`CPF/CNPJ: ${formatarCpfCnpj(sigCpfCnpj)}`, 105 + (100 - L) / 2, y, { align: 'center' });
   y += 3;
@@ -1400,7 +1412,8 @@ export async function gerarContratoProrrogacaoPDF(dados: DadosProrrogacao, empre
   doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(15, 23, 42);
   doc.text(EMPRESA.razaoSocial, L, y, { maxWidth: 78 });
   doc.text(dados.clienteNome ?? dados.emitenteNome, 112, y, { maxWidth: 78 });
-  y += 5;
+  // Nome longo quebra em mais linhas: desce o CPF/CNPJ na mesma medida
+  y += 5 + (linhasNome(doc, [EMPRESA.razaoSocial, dados.clienteNome ?? dados.emitenteNome], 78) - 1) * 3.5;
   doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(110, 110, 130);
   doc.text(`CNPJ: ${EMPRESA.cnpj}`, L, y);
   doc.text(`CPF/CNPJ: ${formatarCpfCnpj(dados.clienteCpfCnpj ?? dados.emitenteCpfCnpj)}`, 112, y);
@@ -1416,7 +1429,7 @@ export async function gerarContratoProrrogacaoPDF(dados: DadosProrrogacao, empre
     y += 6;
     doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(15, 23, 42);
     doc.text(dados.clienteRepresentanteNome, L, y, { maxWidth: 78 });
-    y += 5;
+    y += 5 + (linhasNome(doc, [dados.clienteRepresentanteNome], 78) - 1) * 3.5;
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(110, 110, 130);
     doc.text(`CPF: ${formatarCpfCnpj(dados.clienteRepresentanteCpf)}`, L, y);
     y += 5;
