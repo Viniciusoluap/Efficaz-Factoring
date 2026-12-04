@@ -5,6 +5,7 @@ import { formatarMoeda, formatarCpfCnpj } from '@/lib/calculos';
 import { format } from 'date-fns';
 import { TrendingUp, Clock, CheckCircle2, AlertTriangle, Building2, FileDown } from 'lucide-react';
 import { formatarDataBR, hojeBR } from '@/lib/datas';
+import { lerJson } from '@/lib/http';
 
 const MESES = [
   'Janeiro','Fevereiro','Março','Abril','Maio','Junho',
@@ -34,7 +35,7 @@ export default function FornecedorPortalPage() {
 
   useEffect(() => {
     fetch('/api/portal/fornecedor')
-      .then(r => r.json())
+      .then(lerJson)
       .then(d => { setDados(d); setLoading(false); })
       .catch(() => setLoading(false));
   }, []);

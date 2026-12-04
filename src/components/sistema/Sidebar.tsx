@@ -14,6 +14,7 @@ import LogoEfficaz from '@/components/LogoEfficaz';
 const navAdmin = [
   { href: '/sistema/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/sistema/titulos', label: 'Custódias', icon: FileText },
+  { href: '/sistema/vencimentos', label: 'Vencimentos', icon: Calendar },
   { href: '/sistema/calcular', label: 'Calculadora', icon: Calculator },
   { href: '/sistema/clientes', label: 'Clientes', icon: Users },
   { href: '/sistema/fornecedores', label: 'Fornecedores', icon: Building2 },
@@ -55,7 +56,11 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   const { data: session } = useSession();
   const [collapsed, setCollapsed] = useState(false);
   const perfil = (session?.user as any)?.perfil ?? 'OPERADOR';
-  const navItems = perfil === 'CLIENTE' ? navCliente : perfil === 'FORNECEDOR' ? navFornecedor : navAdmin;
+  // Configurações (taxas, C6) só para o ADMIN
+  const navItems = perfil === 'CLIENTE' ? navCliente
+    : perfil === 'FORNECEDOR' ? navFornecedor
+    : perfil === 'OPERADOR' ? navAdmin.filter(i => i.href !== '/sistema/configuracoes')
+    : navAdmin;
 
   const navContent = (
     <>

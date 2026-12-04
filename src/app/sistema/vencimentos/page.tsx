@@ -62,7 +62,7 @@ export default async function VencimentosPage() {
   return (
     <div className="space-y-5">
       {/* Resumo */}
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
           { label: 'Vencem Hoje', count: vencemHoje.length, valor: totalHoje, icon: Clock, cor: 'text-orange-600', bg: 'bg-orange-50' },
           { label: 'Vencidos', count: vencidos.length, valor: totalVencidos, icon: AlertTriangle, cor: 'text-red-600', bg: 'bg-red-50' },

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { signIn } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { TrendingUp, Eye, EyeOff, Lock, Mail, AlertCircle } from 'lucide-react';
@@ -12,6 +12,27 @@ export default function LoginPage() {
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState('');
+
+  // Destino depois do login: o link que a pessoa tentou abrir (só caminhos internos do sistema)
+  const destino = () => {
+    try {
+      const cb = new URLSearchParams(window.location.search).get('callbackUrl');
+      if (cb) {
+        const u = new URL(cb, window.location.origin);
+        if (u.origin === window.location.origin && u.pathname.startsWith('/sistema')) return u.pathname + u.search;
+      }
+    } catch {}
+    return '/sistema';
+  };
+
+  // Já logado? Vai direto para o sistema
+  useEffect(() => {
+    fetch('/api/auth/session')
+      .then(r => (r.ok ? r.json() : null))
+      .then(s => { if (s?.user) router.replace(destino()); })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,7 +52,7 @@ export default function LoginPage() {
       return;
     }
 
-    router.push('/sistema/dashboard');
+    router.push(destino());
   };
 
   return (

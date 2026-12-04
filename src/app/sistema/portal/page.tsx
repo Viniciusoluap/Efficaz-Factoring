@@ -6,6 +6,7 @@ import { TrendingUp, FileText, DollarSign, Percent, Clock } from 'lucide-react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { formatarDataBR } from '@/lib/datas';
+import { lerJson } from '@/lib/http';
 
 const statusOp: Record<string, { label: string; cor: string }> = {
   PAGA:    { label: 'Paga', cor: 'bg-green-100 text-green-700' },
@@ -33,7 +34,7 @@ export default function PortalRelatorioPage() {
 
   useEffect(() => {
     fetch('/api/portal/relatorio')
-      .then(r => r.json())
+      .then(lerJson)
       .then(d => { setDados(d); setLoading(false); })
       .catch(() => setLoading(false));
   }, []);

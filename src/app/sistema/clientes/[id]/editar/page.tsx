@@ -4,6 +4,7 @@ import { useEffect, useState, FormEvent } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, Save, AlertCircle, Loader2 } from 'lucide-react';
+import { lerJson } from '@/lib/http';
 
 export default function EditarClientePage() {
   const router = useRouter();
@@ -22,7 +23,7 @@ export default function EditarClientePage() {
 
   useEffect(() => {
     fetch(`/api/clientes/${id}`)
-      .then(r => r.json())
+      .then(lerJson)
       .then(data => {
         setForm({
           nome: data.nome ?? '',
@@ -50,6 +51,7 @@ export default function EditarClientePage() {
         body: JSON.stringify(form),
       });
       if (!res.ok) throw new Error((await res.json()).error ?? 'Erro ao salvar.');
+      router.refresh();
       router.push('/sistema/clientes');
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Erro.');

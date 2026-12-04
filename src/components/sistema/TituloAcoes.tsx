@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Download, FileSpreadsheet, FileText, Loader2 } from 'lucide-react';
 import { gerarContratoPDF } from '@/lib/pdf';
 import { exportarTituloXLS } from '@/lib/xls';
+import { lerJson } from '@/lib/http';
 
 type DadosTitulo = {
   id: string;
@@ -45,8 +46,10 @@ export default function TituloAcoes({ dados }: { dados: DadosTitulo }) {
   const handlePdf = async () => {
     setLoadingPdf(true);
     try {
-      const cfg = await fetch('/api/configuracoes').then(r => r.json()).catch(() => null);
+      const cfg = await fetch('/api/configuracoes').then(lerJson).catch(() => null);
       await gerarContratoPDF(dados, cfg ?? undefined);
+    } catch (e) {
+      alert(`Não foi possível gerar o contrato: ${e instanceof Error ? e.message : 'erro desconhecido'}`);
     } finally {
       setLoadingPdf(false);
     }

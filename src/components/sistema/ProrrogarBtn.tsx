@@ -6,6 +6,7 @@ import { CalendarDays, X, Loader2, Download } from 'lucide-react';
 import { calcularProrrogacao, formatarMoeda } from '@/lib/calculos';
 import { format, addDays } from 'date-fns';
 import { formatarDataBR } from '@/lib/datas';
+import { lerJson } from '@/lib/http';
 
 type Props = {
   tituloId: string;
@@ -80,7 +81,7 @@ export default function ProrrogarBtn(props: Props) {
 
   const handlePDF = async () => {
     const { gerarContratoProrrogacaoPDF } = await import('@/lib/pdf');
-    const cfg = await fetch('/api/configuracoes').then(r => r.json()).catch(() => null);
+    const cfg = await fetch('/api/configuracoes').then(lerJson).catch(() => null);
     await gerarContratoProrrogacaoPDF({
       tituloNumero: props.tituloNumero,
       tituloTipo: props.tituloTipo,
@@ -123,7 +124,7 @@ export default function ProrrogarBtn(props: Props) {
 
       {aberto && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
               <h3 className="font-semibold text-gray-800">Prorrogar Título nº {props.tituloNumero}</h3>
               <button onClick={handleFechar} className="p-1 text-gray-400 hover:text-gray-600">

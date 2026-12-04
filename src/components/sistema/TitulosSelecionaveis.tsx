@@ -126,11 +126,16 @@ export default function TitulosSelecionaveis({ titulos, totais, operacaoId, oper
             sel = sel.map(t => t.tipo === 'BOLETO' && mapa[t.id]
               ? { ...t, linhaDigitavel: mapa[t.id] }
               : t);
+          } else {
+            // Gera o PDF mesmo assim, mas avisa que o boleto não saiu com a linha digitável oficial
+            alert('Não foi possível emitir os boletos no C6 Bank agora. O PDF será gerado sem a linha digitável oficial.');
           }
         }
       }
       const doc = await gerarDocumentosTitulosPDF(sel, operacaoNumero, clienteNome, clienteCpfCnpj);
       doc.save(`documentos-op-${operacaoNumero}.pdf`);
+    } catch (e) {
+      alert(`Não foi possível gerar os documentos: ${e instanceof Error ? e.message : 'erro desconhecido'}`);
     } finally {
       setLoadingPdf(false);
     }
@@ -280,7 +285,10 @@ export default function TitulosSelecionaveis({ titulos, totais, operacaoId, oper
                         {tipoLabel[t.tipo]}
                       </span>
                     </td>
-                    <td className="px-2 py-2 font-mono text-xs text-gray-600 whitespace-nowrap">{t.numero}</td>
+                    <td className="px-2 py-2 font-mono text-xs text-gray-600 whitespace-nowrap">
+                      {/* Leva à tela do título (status, prorrogação, pagamento parcial, contrato) */}
+                      <Link href={`/sistema/titulos/${t.id}`} className="text-blue-600 hover:underline">{t.numero}</Link>
+                    </td>
                     <td className="px-2 py-2 max-w-[140px]">
                       <p className="font-medium text-gray-700 text-xs truncate">{t.sacadoNome}</p>
                       <p className="text-gray-400 text-xs truncate">{formatarCpfCnpj(t.sacadoCpfCnpj)}</p>

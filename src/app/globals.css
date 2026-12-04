@@ -61,3 +61,10 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #1e3a8a;
 }
+
+/* iPhone: o Safari dá zoom em campos com fonte menor que 16px. No celular, campos ficam com 16px. */
+@media (max-width: 767px) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
+}

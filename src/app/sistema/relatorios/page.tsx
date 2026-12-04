@@ -8,6 +8,7 @@ import ProrrogarBtn from '@/components/sistema/ProrrogarBtn';
 import PagamentoParcialBtn from '@/components/sistema/PagamentoParcialBtn';
 import { format } from 'date-fns';
 import { formatarDataBR, hojeBR } from '@/lib/datas';
+import { lerJson } from '@/lib/http';
 
 const MESES = [
   'Janeiro','Fevereiro','Março','Abril','Maio','Junho',
@@ -67,7 +68,7 @@ export default function RelatoriosPage() {
     if (fornecedorId) params.set('fornecedorId', fornecedorId);
     if (status) params.set('status', status);
     fetch(`/api/relatorios?${params}`)
-      .then(r => r.json())
+      .then(lerJson)
       .then(d => { setDados(d); setLoading(false); })
       .catch(() => setLoading(false));
   }, [mes, ano, clienteId, fornecedorId, status]);
@@ -76,20 +77,28 @@ export default function RelatoriosPage() {
 
   const excluirTitulo = async (id: string) => {
     setDeletingId(id);
-    await fetch(`/api/titulos/${id}`, { method: 'DELETE' });
+    const res = await fetch(`/api/titulos/${id}`, { method: 'DELETE' }).catch(() => null);
     setDeletingId(null);
     setConfirmDelId(null);
+    if (!res || !res.ok) {
+      const b: any = res ? await res.json().catch(() => ({})) : {};
+      alert(b.error === 'Acesso negado.' ? 'Só o administrador pode excluir títulos.' : (b.error ?? 'Erro ao excluir o título.'));
+    }
     carregar();
   };
 
   const darBaixa = async (id: string) => {
     setBaixandoId(id);
-    await fetch(`/api/titulos/${id}`, {
+    const res = await fetch(`/api/titulos/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: 'LIQUIDADO' }),
-    });
+    }).catch(() => null);
     setBaixandoId(null);
+    if (!res || !res.ok) {
+      const b: any = res ? await res.json().catch(() => ({})) : {};
+      alert(b.error ?? 'Erro ao dar baixa no título.');
+    }
     carregar();
   };
 

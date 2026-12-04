@@ -4,6 +4,7 @@ import { useEffect, useState, useRef, FormEvent } from 'react';
 import { formatarMoeda } from '@/lib/calculos';
 import { Send, Inbox, AlertCircle, CheckCircle2, Loader2, Clock, Paperclip, X, ImageIcon, FileText, Trash2 } from 'lucide-react';
 import { formatarDataHoraBR } from '@/lib/datas';
+import { lerJson } from '@/lib/http';
 
 const TIPOS = [
   { value: 'CHEQUE', label: 'Cheque' },
@@ -53,7 +54,7 @@ export default function PortalSolicitacoesPage() {
 
   const carregar = () => {
     fetch('/api/portal/solicitacoes')
-      .then(r => r.json())
+      .then(lerJson)
       .then(d => { setSolicitacoes(d); setLoading(false); })
       .catch(() => setLoading(false));
   };
@@ -67,11 +68,14 @@ export default function PortalSolicitacoesPage() {
 
     try {
       const res = await fetch('/api/portal/upload', { method: 'POST', body: formData });
-      if (!res.ok) throw new Error('Falha no upload');
-      const { url } = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? 'Falha no upload');
+      const { url } = data;
       setArquivos(prev => prev.map(a => a.id === arq.id ? { ...a, status: 'done', url } : a));
-    } catch {
+    } catch (e) {
       setArquivos(prev => prev.map(a => a.id === arq.id ? { ...a, status: 'error' } : a));
+      // Mostra o motivo (ex.: arquivo acima de 4 MB ou tipo não permitido)
+      alert(`${arq.file.name}: ${e instanceof Error ? e.message : 'falha no upload'}`);
     }
   };
 

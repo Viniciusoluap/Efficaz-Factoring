@@ -19,12 +19,17 @@ export default function OperacaoStatusBtn({
   const toggle = async () => {
     setLoading(true);
     const novoStatus = isPaga ? 'PENDENTE' : 'PAGA';
-    await fetch(`/api/operacoes/${operacaoId}`, {
+    const res = await fetch(`/api/operacoes/${operacaoId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: novoStatus }),
-    });
+    }).catch(() => null);
     setLoading(false);
+    if (!res || !res.ok) {
+      const b = res ? await res.json().catch(() => ({})) : {};
+      alert((b as any).error ?? 'Não foi possível alterar o status da operação.');
+      return;
+    }
     router.refresh();
   };
 

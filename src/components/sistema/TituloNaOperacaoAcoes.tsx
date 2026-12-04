@@ -20,9 +20,14 @@ export default function TituloNaOperacaoAcoes({
 
   const excluir = async () => {
     setLoading(true);
-    await fetch(`/api/titulos/${tituloId}`, { method: 'DELETE' });
+    const res = await fetch(`/api/titulos/${tituloId}`, { method: 'DELETE' }).catch(() => null);
     setLoading(false);
     setConfirmando(false);
+    if (!res || !res.ok) {
+      const b = res ? await res.json().catch(() => ({})) : {};
+      alert((b as any).error === 'Acesso negado.' ? 'Só o administrador pode excluir títulos.' : ((b as any).error ?? 'Erro ao excluir o título.'));
+      return;
+    }
     router.refresh();
   };
 

@@ -23,7 +23,20 @@ const titulos: Record<string, string> = {
   '/sistema/portal/titulos': 'Meus Títulos',
   '/sistema/portal/solicitacoes': 'Solicitações',
   '/sistema/portal/configuracoes': 'Meu Perfil',
+  '/sistema/portal/fornecedor': 'Relatório',
+  '/sistema/solicitacoes': 'Solicitações',
+  '/sistema/trocar-senha': 'Nova Senha',
 };
+
+// Rotas com id (/sistema/operacoes/abc, /sistema/titulos/abc/editar…) usam o título do prefixo
+const titulosPorPrefixo: [RegExp, string][] = [
+  [/^\/sistema\/operacoes\/[^/]+$/, 'Operação'],
+  [/^\/sistema\/titulos\/[^/]+\/editar$/, 'Editar Título'],
+  [/^\/sistema\/titulos\/[^/]+$/, 'Título'],
+  [/^\/sistema\/clientes\/[^/]+\/editar$/, 'Editar Cliente'],
+  [/^\/sistema\/fornecedores\/[^/]+\/editar$/, 'Editar Fornecedor'],
+];
+const tituloDaRota = (p: string) => titulos[p] ?? titulosPorPrefixo.find(([re]) => re.test(p))?.[1] ?? 'Sistema';
 
 type Notifs = {
   solicitacoesNaoLidas: number;
@@ -39,7 +52,10 @@ interface TopbarProps {
 export default function Topbar({ onMenuClick }: TopbarProps) {
   const pathname = usePathname();
   const { data: session } = useSession();
-  const titulo = titulos[pathname] ?? 'Sistema';
+  const titulo = tituloDaRota(pathname);
+  const perfil = (session?.user as any)?.perfil;
+  // Notificações só fazem sentido para a equipe interna (cliente/fornecedor não têm acesso à rota)
+  const interno = perfil === 'ADMIN' || perfil === 'OPERADOR';
   // Data no fuso de Brasília: mesmo texto no servidor (UTC) e no celular
   const hoje = formatarDataExtensoBR(new Date());
 
@@ -49,28 +65,36 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
 
   const carregar = () => {
     fetch('/api/notificacoes')
-      .then(r => r.json())
-      .then(d => setNotifs(d))
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d && typeof d.total === 'number') setNotifs(d); })
       .catch(() => {});
   };
 
   useEffect(() => {
+    if (!interno) return;
     carregar();
     const id = setInterval(carregar, 60_000);
     return () => clearInterval(id);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [interno]);
 
   useEffect(() => {
-    const handler = (e: MouseEvent) => {
+    // mousedown + touchstart: no iPhone tocar fora também fecha
+    const handler = (e: MouseEvent | TouchEvent) => {
       if (dropRef.current && !dropRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
     };
     document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
+    document.addEventListener('touchstart', handler);
+    return () => {
+      document.removeEventListener('mousedown', handler);
+      document.removeEventListener('touchstart', handler);
+    };
   }, []);
 
   const total = notifs?.total ?? 0;
+  const n = { solicitacoes: notifs?.solicitacoesNaoLidas ?? 0, hoje: notifs?.titulosVencendoHoje ?? 0, vencidos: notifs?.titulosVencidos ?? 0 };
 
   return (
     <header className="h-14 bg-white border-b border-gray-100 flex items-center justify-between px-4 flex-shrink-0">
@@ -89,7 +113,7 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
       </div>
 
       <div className="flex items-center gap-2">
-        <div className="relative" ref={dropRef}>
+        {interno && <div className="relative" ref={dropRef}>
           <button
             onClick={() => setOpen(v => !v)}
             className="relative w-9 h-9 flex items-center justify-center text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-xl transition-colors"
@@ -112,7 +136,7 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
               </div>
 
               <div className="divide-y divide-gray-50">
-                {notifs?.solicitacoesNaoLidas > 0 && (
+                {n.solicitacoes > 0 && (
                   <Link href="/sistema/solicitacoes" onClick={() => setOpen(false)}
                     className="flex items-start gap-3 px-4 py-3 hover:bg-gray-50 transition-colors">
                     <div className="w-8 h-8 bg-blue-100 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5">
@@ -120,14 +144,14 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
                     </div>
                     <div>
                       <p className="text-sm font-semibold text-gray-800">
-                        {notifs.solicitacoesNaoLidas} solicitaç{notifs.solicitacoesNaoLidas === 1 ? 'ão' : 'ões'} nova{notifs.solicitacoesNaoLidas !== 1 ? 's' : ''}
+                        {n.solicitacoes} solicitaç{n.solicitacoes === 1 ? 'ão' : 'ões'} nova{n.solicitacoes !== 1 ? 's' : ''}
                       </p>
                       <p className="text-xs text-gray-400">Aguardando leitura</p>
                     </div>
                   </Link>
                 )}
 
-                {notifs?.titulosVencendoHoje > 0 && (
+                {n.hoje > 0 && (
                   <Link href="/sistema/vencimentos" onClick={() => setOpen(false)}
                     className="flex items-start gap-3 px-4 py-3 hover:bg-gray-50 transition-colors">
                     <div className="w-8 h-8 bg-amber-100 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5">
@@ -135,22 +159,22 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
                     </div>
                     <div>
                       <p className="text-sm font-semibold text-gray-800">
-                        {notifs.titulosVencendoHoje} título{notifs.titulosVencendoHoje !== 1 ? 's' : ''} vencendo hoje
+                        {n.hoje} título{n.hoje !== 1 ? 's' : ''} vencendo hoje
                       </p>
                       <p className="text-xs text-gray-400">Requerem atenção</p>
                     </div>
                   </Link>
                 )}
 
-                {notifs?.titulosVencidos > 0 && (
-                  <Link href="/sistema/titulos" onClick={() => setOpen(false)}
+                {n.vencidos > 0 && (
+                  <Link href="/sistema/vencimentos" onClick={() => setOpen(false)}
                     className="flex items-start gap-3 px-4 py-3 hover:bg-gray-50 transition-colors">
                     <div className="w-8 h-8 bg-red-100 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5">
                       <AlertTriangle className="w-4 h-4 text-red-600" />
                     </div>
                     <div>
                       <p className="text-sm font-semibold text-gray-800">
-                        {notifs.titulosVencidos} título{notifs.titulosVencidos !== 1 ? 's' : ''} vencido{notifs.titulosVencidos !== 1 ? 's' : ''}
+                        {n.vencidos} título{n.vencidos !== 1 ? 's' : ''} vencido{n.vencidos !== 1 ? 's' : ''}
                       </p>
                       <p className="text-xs text-gray-400">Status: Vencido</p>
                     </div>
@@ -165,7 +189,7 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
               </div>
             </div>
           )}
-        </div>
+        </div>}
 
         <div className="flex items-center gap-2">
           <div className="w-8 h-8 bg-amber-500 rounded-lg flex items-center justify-center text-xs font-bold text-white">
