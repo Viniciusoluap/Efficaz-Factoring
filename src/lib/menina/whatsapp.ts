@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma';
 import { hojeBR } from '@/lib/datas';
 import { lerConfig, variantesTelefone, TEXTO_EXTERNO_PADRAO } from './config';
 import { responder, MeninaIndisponivel } from './cerebro';
+import { transcritor } from './transcricao';
 
 export interface MensagemWhatsApp {
   mensagemId: string;
@@ -22,7 +23,11 @@ export interface MensagemWhatsApp {
   texto?: string;
   mencionouMenina?: boolean;
   respondeuMenina?: boolean;
+  midia?: { mimetype?: string; base64?: string; erro?: string } | null;
 }
+
+type Imagem = { mediaType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif'; base64: string };
+const TIPOS_IMAGEM = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
 export interface RespostaPonte {
   responder: boolean;
@@ -83,14 +88,41 @@ export async function receberMensagem(m: MensagemWhatsApp): Promise<RespostaPont
 
   const contato = await acharContato(m.remetente);
   const nome = contato?.nome ?? m.remetenteNome ?? m.remetente ?? 'Contato';
-  const texto = descreverMidia(m);
+
+  // Áudio da equipe: transcreve (o Claude não ouve áudio). Contato externo não é transcrito.
+  let transcricao: string | null = null;
+  let avisoAudio: string | null = null;
+  if (m.tipo === 'audio' && contato) {
+    if (m.midia?.erro === 'grande') avisoAudio = 'O áudio é grande demais para eu ouvir (máx. 3 MB). Pode mandar um mais curto ou escrever?';
+    else if (!m.midia?.base64) avisoAudio = 'Não consegui baixar o áudio. Pode mandar de novo?';
+    else if (!config.transcricaoApiKey) avisoAudio = 'Ainda não consigo ouvir áudios: falta cadastrar a chave de transcrição em Configurações › Menina.';
+    else {
+      try {
+        transcricao = await transcritor(config.transcricaoProvedor).transcrever(
+          Buffer.from(m.midia.base64, 'base64'), m.midia.mimetype || 'audio/ogg', config.transcricaoApiKey,
+        );
+      } catch (e) {
+        console.error('[menina/transcricao]', e);
+        avisoAudio = `Não consegui transcrever o áudio (${e instanceof Error ? e.message : 'erro'}). Pode escrever?`;
+      }
+    }
+  }
+  const imagem: Imagem | null =
+    m.tipo === 'imagem' && m.midia?.base64 && TIPOS_IMAGEM.includes(String(m.midia.mimetype))
+      ? { mediaType: m.midia.mimetype as Imagem['mediaType'], base64: m.midia.base64 }
+      : null;
+  const legenda = transcricao ?? m.texto ?? '';
+  const texto = transcricao !== null ? transcricao : descreverMidia(m);
 
   // ─── Grupo ───
   if (m.grupo) {
     const grupo = await prisma.meninaGrupo.findUnique({ where: { jid: m.chatJid } });
     if (!grupo?.ativo) return NADA;
-    const chamada = m.mencionouMenina || m.respondeuMenina || /\bmenina\b/i.test(m.texto ?? '');
-    if (contato && chamada) return atenderInterno(m, contato, `wa:${m.chatJid}`, texto);
+    const chamada = m.mencionouMenina || m.respondeuMenina || /\bmenina\b/i.test(legenda);
+    if (contato && chamada) {
+      if (avisoAudio) return { responder: true, texto: avisoAudio };
+      return atenderInterno(m, contato, `wa:${m.chatJid}`, texto, imagem);
+    }
     // Só registra para contexto
     if (texto) {
       const conversa = await conversaDe(`wa:${m.chatJid}`, grupo.nome);
@@ -102,7 +134,10 @@ export async function receberMensagem(m: MensagemWhatsApp): Promise<RespostaPont
   }
 
   // ─── Conversa individual com admin/operador ───
-  if (contato) return atenderInterno(m, contato, `wa:${m.chatJid}`, texto);
+  if (contato) {
+    if (avisoAudio) return { responder: true, texto: avisoAudio };
+    return atenderInterno(m, contato, `wa:${m.chatJid}`, texto, imagem);
+  }
 
   // ─── Contato externo: apresentação da empresa, sem IA e sem dados do sistema ───
   return atenderExterno(m, nome, texto, config.textoExterno ?? TEXTO_EXTERNO_PADRAO);
@@ -116,12 +151,18 @@ async function atenderInterno(
   m: MensagemWhatsApp,
   contato: { nome: string; papel: string; telefone: string },
   chave: string,
-  texto: string,
+  textoRecebido: string,
+  imagem: Imagem | null,
 ): Promise<RespostaPonte> {
-  if (m.tipo !== 'texto' && !(m.texto ?? '').trim()) {
-    return { responder: true, texto: 'Por enquanto só leio mensagens de texto aqui no WhatsApp. Fotos e áudios chegam na próxima atualização. 🙂' };
+  if (m.tipo === 'imagem' && !imagem) {
+    return { responder: true, texto: m.midia?.erro === 'grande' ? 'A foto é grande demais (máx. 3 MB). Pode mandar de novo com menos resolução?' : 'Não consegui abrir a foto. Pode mandar de novo?' };
   }
+  if (!['texto', 'imagem', 'audio'].includes(m.tipo) && !(m.texto ?? '').trim()) {
+    return { responder: true, texto: 'Por enquanto eu leio texto, fotos e áudios. Pode mandar o conteúdo de outro jeito?' };
+  }
+  let texto = textoRecebido;
   try {
+    if (imagem) texto = (m.texto ?? '').trim();
     const r = await responder({
       conversaChave: chave,
       canal: 'WHATSAPP',
@@ -129,6 +170,7 @@ async function atenderInterno(
       papel: contato.papel === 'ADMIN' ? 'ADMIN' : 'OPERADOR',
       texto,
       tipo: tipoMensagem(m),
+      imagens: imagem ? [imagem] : [],
     });
     return { responder: true, texto: paraWhatsApp(r.resposta) };
   } catch (e) {

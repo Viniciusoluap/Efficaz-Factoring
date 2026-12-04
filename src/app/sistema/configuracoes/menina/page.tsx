@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import {
   Sparkles, Save, AlertCircle, CheckCircle, KeyRound, Cpu, Phone, Plus, Trash2, MessageSquareText,
-  BarChart3, History, ArrowLeft, Loader2, PlugZap, Smartphone, RefreshCw, Unplug, Users, Copy, ShieldAlert,
+  BarChart3, History, ArrowLeft, Loader2, PlugZap, Smartphone, RefreshCw, Unplug, Users, Copy, ShieldAlert, Mic,
 } from 'lucide-react';
 import { formatarDataHoraBR } from '@/lib/datas';
 
@@ -44,6 +44,8 @@ export default function MeninaConfigPage() {
   const [precos, setPrecos] = useState<Record<string, Preco>>({});
   const [contatos, setContatos] = useState<Contato[]>([]);
   const [chave, setChave] = useState('');
+  const [chaveT, setChaveT] = useState('');
+  const [testeT, setTesteT] = useState<{ ok: boolean; texto: string } | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
   const [teste, setTeste] = useState<{ ok: boolean; texto: string } | null>(null);
@@ -117,11 +119,11 @@ export default function MeninaConfigPage() {
       const r = await fetch('/api/menina/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, precos, contatos, grupos, anthropicApiKey: chave, ...extra }),
+        body: JSON.stringify({ ...form, precos, contatos, grupos, anthropicApiKey: chave, transcricaoApiKey: chaveT, ...extra }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d?.error || `Erro ${r.status}`);
-      setChave('');
+      setChave(''); setChaveT('');
       setMsg({ ok: true, texto: 'Configurações da Menina salvas.' });
       await carregar();
     } catch (e) {
@@ -142,6 +144,13 @@ export default function MeninaConfigPage() {
     if (tipo === 'desconectar' && !confirm('Desconectar o WhatsApp da Menina? Será preciso escanear o QR de novo.')) return;
     const r = await fetch('/api/menina/comando', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tipo }) });
     setAviso(r.ok ? (tipo === 'desconectar' ? 'Pedido enviado. Em até 20 segundos o WhatsApp desconecta e aparece um QR novo.' : 'Pedido enviado. A lista de grupos atualiza em até 20 segundos.') : 'Erro ao enviar o pedido.');
+  };
+
+  const testarTranscricao = async () => {
+    setTesteT(null);
+    const r = await fetch('/api/menina/testar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ alvo: 'transcricao', transcricaoApiKey: chaveT }) });
+    const d = await r.json().catch(() => ({}));
+    setTesteT({ ok: !!d.ok, texto: d.ok ? d.mensagem : d.error || `Erro ${r.status}` });
   };
 
   const testar = async () => {
@@ -265,6 +274,30 @@ export default function MeninaConfigPage() {
           <select className={inputCls} value={form.esforco} onChange={e => set('esforco', e.target.value)}>
             {Object.entries(ESFORCO_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
+        </div>
+      </div>
+
+      {/* Transcrição */}
+      <div className={card}>
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold text-gray-700 flex items-center gap-2"><Mic className="w-4 h-4" /> Transcrição de áudio</h2>
+          {cfg.transcricaoConfigurada
+            ? <span className="text-xs bg-green-50 text-green-700 font-semibold px-3 py-1 rounded-full border border-green-200">Salva</span>
+            : <span className="text-xs bg-gray-100 text-gray-500 font-semibold px-3 py-1 rounded-full border border-gray-200">Não cadastrada</span>}
+        </div>
+        <p className="text-xs text-gray-500">
+          O Claude não ouve áudio: os áudios do WhatsApp são transcritos antes pelo <strong>Groq (Whisper large v3, gratuito)</strong>.
+          Crie uma chave grátis em <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer" className="text-blue-600 underline">console.groq.com › API Keys</a>.
+          Só áudios do admin e dos operadores são transcritos.
+        </p>
+        <input type="password" className={inputCls} value={chaveT} onChange={e => setChaveT(e.target.value)} autoComplete="new-password"
+          placeholder={cfg.transcricaoConfigurada ? '•••••• salva (deixe em branco para manter)' : 'gsk_…'} />
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" onClick={testarTranscricao} disabled={!chaveT && !cfg.transcricaoConfigurada}
+            className="flex items-center gap-2 border border-gray-200 text-gray-700 hover:bg-gray-50 font-medium px-4 py-2 rounded-xl text-sm disabled:opacity-50">
+            <PlugZap className="w-4 h-4" /> Testar
+          </button>
+          {testeT && <span className={`text-xs ${testeT.ok ? 'text-green-700' : 'text-red-600'}`}>{testeT.texto}</span>}
         </div>
       </div>
 

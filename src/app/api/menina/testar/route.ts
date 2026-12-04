@@ -3,6 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { requireRole, SO_ADMIN } from '@/lib/auth';
 import { lerConfig } from '@/lib/menina/config';
 import { testarChave } from '@/lib/menina/cerebro';
+import { transcritor } from '@/lib/menina/transcricao';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -15,6 +16,19 @@ export async function POST(req: NextRequest) {
   let body: any = {};
   try { body = await req.json(); } catch {}
   const config = await lerConfig();
+
+  // Teste da chave de transcrição de áudio
+  if (body?.alvo === 'transcricao') {
+    const chaveT = String(body?.transcricaoApiKey ?? '').trim() || config.transcricaoApiKey;
+    if (!chaveT) return NextResponse.json({ ok: false, error: 'Nenhuma chave informada ou salva.' }, { status: 400 });
+    try {
+      await transcritor(config.transcricaoProvedor).testar(chaveT);
+      return NextResponse.json({ ok: true, mensagem: 'Chave do Groq funcionando.' });
+    } catch (e) {
+      return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : 'Falha no teste.' }, { status: 400 });
+    }
+  }
+
   const chave = String(body?.anthropicApiKey ?? '').trim() || config.anthropicApiKey;
   const modelo = String(body?.modelo ?? '') || config.modelo;
   if (!chave) return NextResponse.json({ ok: false, error: 'Nenhuma chave informada ou salva.' }, { status: 400 });
