@@ -7,7 +7,9 @@ import { differenceInDays, isValid } from 'date-fns';
 import { Save, Calculator, AlertCircle, ArrowLeft, Plus, Trash2, ChevronDown, ChevronUp, CheckCircle2, Lock, Copy } from 'lucide-react';
 import Link from 'next/link';
 import OcrCheque from '@/components/sistema/OcrCheque';
-import { hojeBR } from '@/lib/datas';
+import { formatarDataHoraBR, hojeBR } from '@/lib/datas';
+import { lerJson } from '@/lib/http';
+import { useSession } from 'next-auth/react';
 
 type Parte = { cpfCnpj: string; nome: string };
 
@@ -76,44 +78,77 @@ export default function NovoTituloPage() {
   const [partesSacados, setPartesSacados] = useState<Parte[]>([]);
   const [sugestaoAberta, setSugestaoAberta] = useState<string | null>(null);
 
-  // Rascunho automático (evita perder o preenchimento em caso de erro/recarregamento)
-  const RASCUNHO_KEY = 'efficaz:rascunho-operacao';
+  // Rascunho automático (evita perder o preenchimento em caso de erro/recarregamento).
+  // Chave por usuário e por operação; vale 7 dias. Lê também a chave antiga, de antes desta versão.
+  const { data: session } = useSession();
+  const userId = (session?.user as any)?.id as string | undefined;
+  const RASCUNHO_KEY_ANTIGA = 'efficaz:rascunho-operacao';
+  const RASCUNHO_KEY = `efficaz:rascunho-operacao:${userId ?? 'anon'}:${operacaoId ?? 'nova'}`;
+  const RASCUNHO_VALIDADE_MS = 7 * 24 * 60 * 60 * 1000;
   const [rascunhoPronto, setRascunhoPronto] = useState(false);
+  const [rascunhoRestaurado, setRascunhoRestaurado] = useState<string | null>(null);
   useEffect(() => {
-    if (!operacaoId) {
-      try {
-        const raw = localStorage.getItem(RASCUNHO_KEY);
-        if (raw) {
-          const d = JSON.parse(raw);
-          if (Array.isArray(d.titulos) && d.titulos.length) {
+    if (!userId) return;
+    try {
+      const raw = localStorage.getItem(RASCUNHO_KEY) ?? (!operacaoId ? localStorage.getItem(RASCUNHO_KEY_ANTIGA) : null);
+      if (raw) {
+        const d = JSON.parse(raw);
+        const expirado = d.salvoEm && Date.now() - d.salvoEm > RASCUNHO_VALIDADE_MS;
+        if (expirado) {
+          localStorage.removeItem(RASCUNHO_KEY);
+        } else if (Array.isArray(d.titulos) && d.titulos.length) {
+          // Numa operação existente, as taxas e partes vêm da própria operação: restaura só os títulos
+          if (!operacaoId) {
             setTaxaCliente(d.taxaCliente ?? '');
             setTaxaFornecedor(d.taxaFornecedor ?? '');
             setClienteId(d.clienteId ?? '');
             setFornecedorId(d.fornecedorId ?? '');
             setObservacoes(d.observacoes ?? '');
-            setTitulos(d.titulos);
-            setExpandido(d.titulos[0].id);
             if (d.etapa === 'titulos') setEtapa('titulos');
           }
+          setTitulos(d.titulos);
+          setExpandido(d.titulos[0].id);
+          setRascunhoRestaurado(d.salvoEm ? formatarDataHoraBR(d.salvoEm) : 'antes');
         }
-      } catch {}
-    }
+      }
+    } catch {}
     setRascunhoPronto(true);
-  }, [operacaoId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, operacaoId]);
 
   useEffect(() => {
-    if (!rascunhoPronto || operacaoId) return;
+    if (!rascunhoPronto || !userId) return;
     try {
       localStorage.setItem(RASCUNHO_KEY, JSON.stringify({
-        taxaCliente, taxaFornecedor, clienteId, fornecedorId, observacoes, titulos, etapa,
+        taxaCliente, taxaFornecedor, clienteId, fornecedorId, observacoes, titulos, etapa, salvoEm: Date.now(),
       }));
     } catch {}
-  }, [rascunhoPronto, operacaoId, taxaCliente, taxaFornecedor, clienteId, fornecedorId, observacoes, titulos, etapa]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rascunhoPronto, userId, taxaCliente, taxaFornecedor, clienteId, fornecedorId, observacoes, titulos, etapa]);
+
+  const limparRascunho = () => {
+    try {
+      localStorage.removeItem(RASCUNHO_KEY);
+      if (!operacaoId) localStorage.removeItem(RASCUNHO_KEY_ANTIGA);
+    } catch {}
+  };
+
+  const descartarRascunho = () => {
+    limparRascunho();
+    const primeiro = novaTituloItem();
+    setTitulos([primeiro]);
+    setExpandido(primeiro.id);
+    if (!operacaoId) {
+      setTaxaCliente(''); setTaxaFornecedor(''); setClienteId(''); setFornecedorId(''); setObservacoes('');
+      setEtapa('configurar');
+    }
+    setRascunhoRestaurado(null);
+  };
 
   useEffect(() => {
-    fetch('/api/clientes?ativo=true').then(r => r.json()).then(setClientes).catch(() => {});
-    fetch('/api/fornecedores?ativo=true').then(r => r.json()).then(setFornecedores).catch(() => {});
-    fetch('/api/titulos/partes').then(r => r.json()).then(data => {
+    fetch('/api/clientes?ativo=true').then(lerJson).then(setClientes).catch(() => {});
+    fetch('/api/fornecedores?ativo=true').then(lerJson).then(setFornecedores).catch(() => {});
+    fetch('/api/titulos/partes').then(lerJson).then(data => {
       setPartesEmitentes(data.emitentes ?? []);
       setPartesSacados(data.sacados ?? []);
     }).catch(() => {});
@@ -123,7 +158,7 @@ export default function NovoTituloPage() {
   useEffect(() => {
     if (!operacaoId) return;
     fetch(`/api/operacoes/${operacaoId}`)
-      .then(r => r.json())
+      .then(lerJson)
       .then(op => {
         setTaxaCliente(String(op.taxaCliente));
         setTaxaFornecedor(String(op.taxaFornecedor));
@@ -133,7 +168,7 @@ export default function NovoTituloPage() {
         setOperacaoExistente({ numero: op.numero });
         setEtapa('titulos');
       })
-      .catch(() => {});
+      .catch(err => setErro(`Não foi possível carregar a operação: ${err instanceof Error ? err.message : 'erro'}. Volte e tente de novo.`));
   }, [operacaoId]);
 
   const mergePartes = (fromDB: Parte[], fromForm: Parte[]): Parte[] => {
@@ -225,6 +260,10 @@ export default function NovoTituloPage() {
         setErro('Preencha todos os campos obrigatórios em todos os títulos.');
         return;
       }
+      if (t.dataVencimento <= t.dataEmissao) {
+        setErro(`Título ${t.numero}: o vencimento precisa ser depois da emissão.`);
+        return;
+      }
     }
     setLoading(true); setErro('');
     try {
@@ -238,7 +277,7 @@ export default function NovoTituloPage() {
         throw new Error(b.error ? (b.detail ? `${b.error} (${b.detail})` : b.error) : 'Erro ao salvar.');
       }
       await res.json();
-      try { localStorage.removeItem(RASCUNHO_KEY); } catch {}
+      limparRascunho();
       router.push(operacaoId ? `/sistema/operacoes/${operacaoId}` : '/sistema/titulos');
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Erro ao salvar.');
@@ -258,6 +297,15 @@ export default function NovoTituloPage() {
         <ArrowLeft className="w-4 h-4" />
         {operacaoExistente ? `Voltar para Operação ${operacaoExistente.numero}` : 'Voltar'}
       </Link>
+
+      {rascunhoRestaurado && (
+        <div className="flex items-center justify-between gap-3 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800">
+          <span>Rascunho restaurado{rascunhoRestaurado !== 'antes' ? ` (salvo em ${rascunhoRestaurado})` : ''}.</span>
+          <button type="button" onClick={descartarRascunho} className="text-xs font-semibold text-amber-900 underline whitespace-nowrap">
+            Descartar
+          </button>
+        </div>
+      )}
 
       {/* Stepper */}
       <div className="flex items-center gap-3">
@@ -388,8 +436,10 @@ export default function NovoTituloPage() {
             return (
               <div key={t.id} className={`bg-white rounded-2xl border shadow-sm transition-all ${aberto ? 'border-blue-300' : 'border-gray-100'}`}>
                 {/* Header do card */}
-                <button className="w-full flex items-center gap-3 px-5 py-4 text-left"
-                  onClick={() => setExpandido(aberto ? '' : t.id)}>
+                {/* div (e não <button>) para a lixeira não ficar dentro de outro botão */}
+                <div role="button" tabIndex={0} className="w-full flex items-center gap-3 px-5 py-4 text-left cursor-pointer"
+                  onClick={() => setExpandido(aberto ? '' : t.id)}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpandido(aberto ? '' : t.id); } }}>
                   <span className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold flex-shrink-0 ${
                     completo ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-600'}`}>
                     {completo ? <CheckCircle2 className="w-4 h-4" /> : idx + 1}
@@ -401,13 +451,13 @@ export default function NovoTituloPage() {
                     {t.valor && <p className="text-xs text-gray-500">{formatarMoeda(parseFloat(t.valor))}{prazo ? ` · ${prazo} dias` : ''}</p>}
                   </div>
                   {titulos.length > 1 && (
-                    <button onClick={e => { e.stopPropagation(); removerTitulo(t.id); }}
+                    <button type="button" onClick={e => { e.stopPropagation(); removerTitulo(t.id); }}
                       className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
                       <Trash2 className="w-4 h-4" />
                     </button>
                   )}
                   {aberto ? <ChevronUp className="w-4 h-4 text-gray-400 flex-shrink-0" /> : <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />}
-                </button>
+                </div>
 
                 {/* Conteúdo expandido */}
                 {aberto && (
@@ -457,7 +507,7 @@ export default function NovoTituloPage() {
                     </div>
 
                     {/* Partes */}
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {/* EMITENTE */}
                       <div className="space-y-3">
                         <div className="flex items-center justify-between">

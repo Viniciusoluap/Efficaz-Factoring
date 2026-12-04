@@ -7,6 +7,7 @@ import { ArrowLeft, Save, AlertCircle, Loader2, RefreshCw, CalendarClock } from 
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { calcularOperacao, calcularFiscal } from '@/lib/calculos';
+import { lerJson } from '@/lib/http';
 
 const inputCls = 'w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 bg-gray-50 focus:bg-white transition-all';
 
@@ -89,7 +90,7 @@ export default function EditarTituloPage() {
   };
 
   useEffect(() => {
-    fetch('/api/titulos/partes').then(r => r.json()).then(data => {
+    fetch('/api/titulos/partes').then(lerJson).then(data => {
       setPartesEmitentes(data.emitentes ?? []);
       setPartesSacados(data.sacados ?? []);
     }).catch(() => {});
@@ -97,7 +98,7 @@ export default function EditarTituloPage() {
 
   useEffect(() => {
     fetch(`/api/titulos/${id}`)
-      .then(r => r.json())
+      .then(lerJson)
       .then(data => {
         const toDateInput = (iso: string) => iso ? iso.slice(0, 10) : '';
         setOperacaoId(data.operacaoId ?? null);

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Inbox, Phone, Mail, RefreshCw, Trash2, CheckCheck, Eye, MessageSquare, Clock, Users, FileText, ImageIcon } from 'lucide-react';
 import { formatarDataBR, formatarDataLongaHoraBR } from '@/lib/datas';
+import { lerJson } from '@/lib/http';
 
 type Solicitacao = {
   id: string;
@@ -72,7 +73,7 @@ export default function SolicitacoesPage() {
   const carregarAvulsas = () => {
     setLoadingAvulsas(true);
     fetch('/api/solicitacoes')
-      .then(r => r.json())
+      .then(lerJson)
       .then(d => { setAvulsas(Array.isArray(d) ? d : []); setLoadingAvulsas(false); })
       .catch(() => setLoadingAvulsas(false));
   };
@@ -80,7 +81,7 @@ export default function SolicitacoesPage() {
   const carregarClientes = () => {
     setLoadingClientes(true);
     fetch('/api/solicitacoes-clientes')
-      .then(r => r.json())
+      .then(lerJson)
       .then(d => { setClienteSols(Array.isArray(d) ? d : []); setLoadingClientes(false); })
       .catch(() => setLoadingClientes(false));
   };

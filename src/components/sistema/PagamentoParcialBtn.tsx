@@ -57,7 +57,7 @@ export default function PagamentoParcialBtn({ tituloId, valorAtual, onSuccess }:
 
       {aberto && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
               <h3 className="font-semibold text-gray-800">Pagamento Parcial</h3>
               <button onClick={handleFechar} className="p-1 text-gray-400 hover:text-gray-600">

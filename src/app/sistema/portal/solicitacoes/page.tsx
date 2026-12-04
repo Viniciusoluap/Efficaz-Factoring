@@ -4,6 +4,7 @@ import { useEffect, useState, useRef, FormEvent } from 'react';
 import { formatarMoeda } from '@/lib/calculos';
 import { Send, Inbox, AlertCircle, CheckCircle2, Loader2, Clock, Paperclip, X, ImageIcon, FileText, Trash2 } from 'lucide-react';
 import { formatarDataHoraBR } from '@/lib/datas';
+import { lerJson } from '@/lib/http';
 
 const TIPOS = [
   { value: 'CHEQUE', label: 'Cheque' },
@@ -53,7 +54,7 @@ export default function PortalSolicitacoesPage() {
 
   const carregar = () => {
     fetch('/api/portal/solicitacoes')
-      .then(r => r.json())
+      .then(lerJson)
       .then(d => { setSolicitacoes(d); setLoading(false); })
       .catch(() => setLoading(false));
   };

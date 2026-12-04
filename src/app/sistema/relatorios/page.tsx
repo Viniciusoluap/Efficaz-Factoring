@@ -8,6 +8,7 @@ import ProrrogarBtn from '@/components/sistema/ProrrogarBtn';
 import PagamentoParcialBtn from '@/components/sistema/PagamentoParcialBtn';
 import { format } from 'date-fns';
 import { formatarDataBR, hojeBR } from '@/lib/datas';
+import { lerJson } from '@/lib/http';
 
 const MESES = [
   'Janeiro','Fevereiro','Março','Abril','Maio','Junho',
@@ -67,7 +68,7 @@ export default function RelatoriosPage() {
     if (fornecedorId) params.set('fornecedorId', fornecedorId);
     if (status) params.set('status', status);
     fetch(`/api/relatorios?${params}`)
-      .then(r => r.json())
+      .then(lerJson)
       .then(d => { setDados(d); setLoading(false); })
       .catch(() => setLoading(false));
   }, [mes, ano, clienteId, fornecedorId, status]);

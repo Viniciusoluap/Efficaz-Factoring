@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { formatarMoeda } from '@/lib/calculos';
 import { FileText } from 'lucide-react';
 import { diaBR, formatarDataBR, hojeBR } from '@/lib/datas';
+import { lerJson } from '@/lib/http';
 
 const STATUS_OPTS = [
   { value: '', label: 'Todos os status' },
@@ -28,7 +29,7 @@ export default function PortalTitulosPage() {
     const params = new URLSearchParams();
     if (status) params.set('status', status);
     fetch(`/api/portal/titulos?${params}`)
-      .then(r => r.json())
+      .then(lerJson)
       .then(d => { setTitulos(d); setLoading(false); })
       .catch(() => setLoading(false));
   };
