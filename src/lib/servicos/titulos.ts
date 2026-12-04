@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { calcularProrrogacao } from '@/lib/calculos';
 import { differenceInDays } from 'date-fns';
+import { sincronizarCobranca, cancelarCobrancaDoTitulo } from './boletos';
 
 // Ações sobre títulos usadas pelas telas (rotas /api/titulos/[id]/…) e pela Menina — mesma lógica.
 export interface Resposta { status: number; body: any }
@@ -73,7 +74,11 @@ export async function prorrogarTitulo(id: string, body: any): Promise<Resposta> 
       return p;
     });
 
+    // Boleto no Asaas acompanha o novo vencimento
+    const avisoAsaas = await sincronizarCobranca(titulo, { vencimento: dataVencNova });
+
     return resp({
+      avisoAsaas,
       encargoProrrogacao: ext.encargo,
       custoProrrogacao: ext.custo,
       spreadProrrogacao: ext.spread,
@@ -115,7 +120,11 @@ export async function registrarPagamentoParcial(id: string, body: any): Promise<
       data: { tituloId: id, valor: pgtoNum },
     });
 
+    // Boleto no Asaas passa a cobrar só o saldo
+    const avisoAsaas = await sincronizarCobranca(titulo, { valor: Math.round((saldo - pgtoNum) * 100) / 100 });
+
     return resp({
+      avisoAsaas,
       pagamentoId: pagamento.id,
       valorPago: pgtoNum,
       saldo: Math.round((saldo - pgtoNum) * 100) / 100,
@@ -128,10 +137,12 @@ export async function registrarPagamentoParcial(id: string, body: any): Promise<
 
 /** Baixa (liquidação): o título foi recebido. Mesmo efeito do botão de status LIQUIDADO na tela. */
 export async function darBaixaTitulo(id: string): Promise<Resposta> {
-  const titulo = await prisma.titulo.findUnique({ where: { id }, select: { id: true, status: true } });
+  const titulo = await prisma.titulo.findUnique({ where: { id }, select: { id: true, status: true, boletoId: true, boletoProvedor: true } });
   if (!titulo) return resp({ error: 'Título não encontrado.' }, { status: 404 });
   if (titulo.status === 'LIQUIDADO') return resp({ error: 'O título já está liquidado.' }, { status: 400 });
   if (titulo.status === 'CANCELADO') return resp({ error: 'Título cancelado não pode receber baixa.' }, { status: 400 });
   await prisma.titulo.update({ where: { id }, data: { status: 'LIQUIDADO' } });
-  return resp({ ok: true, status: 'LIQUIDADO' });
+  // Recebido por fora: a cobrança aberta no Asaas é cancelada para não ser paga duas vezes
+  const avisoAsaas = await cancelarCobrancaDoTitulo(titulo);
+  return resp({ ok: true, status: 'LIQUIDADO', avisoAsaas });
 }

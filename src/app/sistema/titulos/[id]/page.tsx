@@ -11,6 +11,7 @@ import TituloAcoes from '@/components/sistema/TituloAcoes';
 import AlterarStatusBtn from '@/components/sistema/AlterarStatusBtn';
 import ProrrogarBtn from '@/components/sistema/ProrrogarBtn';
 import PagamentoParcialBtn from '@/components/sistema/PagamentoParcialBtn';
+import BoletoAsaas from '@/components/sistema/BoletoAsaas';
 import { formatarDataBR, formatarDataHoraBR, formatarDiaMesHoraBR } from '@/lib/datas';
 
 const statusLabel: Record<string, string> = {
@@ -276,6 +277,15 @@ export default async function TituloDetalhePage({ params }: { params: { id: stri
               ))}
             </div>
           </div>
+
+          {titulo.boletoProvedor === 'ASAAS' && titulo.boletoId && (
+            <BoletoAsaas
+              boletoUrl={titulo.boletoUrl}
+              linhaDigitavel={titulo.linhaDigitavel}
+              pix={titulo.boletoPix}
+              emitidoEm={titulo.boletoEmitidoEm ? formatarDataBR(titulo.boletoEmitidoEm) : null}
+            />
+          )}
 
           {titulo.observacoes && (
             <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4">

@@ -4,15 +4,19 @@ import { prisma } from '@/lib/prisma';
 
 export const runtime = 'nodejs';
 
-const CAMPOS_SECRETOS = ['c6BankAccessToken', 'c6BankWebhookSecret', 'whatsappApiKey'] as const;
+// Segredos e campos do antigo C6 (substituído pelo Asaas) nunca saem do servidor
+const CAMPOS_OCULTOS = [
+  'c6BankAccessToken', 'c6BankWebhookSecret', 'c6BankPersonId', 'c6BankSandbox', 'whatsappApiKey',
+  'asaasApiKey', 'asaasWebhookToken', 'asaasWebhookId',
+] as const;
 
 // Nunca devolve segredos ao navegador: só indica se estão configurados
 function semSegredos(cfg: any) {
   if (!cfg) return null;
   const pub: any = { ...cfg };
-  for (const k of CAMPOS_SECRETOS) delete pub[k];
-  pub.c6BankConfigurado = !!(cfg.c6BankAccessToken && cfg.c6BankPersonId);
-  pub.c6BankWebhookConfigurado = !!cfg.c6BankWebhookSecret;
+  for (const k of CAMPOS_OCULTOS) delete pub[k];
+  pub.asaasConfigurado = !!cfg.asaasApiKey;
+  pub.asaasWebhookConfigurado = !!(cfg.asaasWebhookToken && cfg.asaasWebhookId);
   return pub;
 }
 
@@ -44,7 +48,7 @@ export async function POST(req: NextRequest) {
       taxaMinimaFiscal, aliquotaImposto,
       aliquotaPIS, aliquotaCOFINS, aliquotaIRPJ,
       aliquotaCSLL, aliquotaISS, aliquotaIOF,
-      c6BankAccessToken, c6BankPersonId, c6BankWebhookSecret, c6BankSandbox,
+      asaasApiKey, asaasSandbox, removerAsaasApiKey,
     } = body;
 
     // Aceita 0 como valor válido; só usa o padrão quando o campo vem vazio/inválido
@@ -70,10 +74,14 @@ export async function POST(req: NextRequest) {
     const telVal = telefone || null;
     const endVal = endereco || null;
     // Segredo enviado vazio = manter o valor atual (a tela nunca recebe o valor salvo)
-    const c6Token = c6BankAccessToken || atual?.c6BankAccessToken || null;
-    const c6PersonId = c6BankPersonId || atual?.c6BankPersonId || null;
-    const c6WebhookSecret = c6BankWebhookSecret || atual?.c6BankWebhookSecret || null;
-    const c6Sandbox = c6BankSandbox === false ? false : true;
+    const chaveNova = typeof asaasApiKey === 'string' ? asaasApiKey.trim() : '';
+    const asaasKey = removerAsaasApiKey === true ? null : chaveNova || atual?.asaasApiKey || null;
+    const asaasSand = asaasSandbox === true;
+    // Trocou a chave ou o ambiente: o aviso de pagamento precisa ser ativado de novo na conta certa
+    const mudouConta = (chaveNova && chaveNova !== atual?.asaasApiKey) || removerAsaasApiKey === true
+      || asaasSand !== Boolean(atual?.asaasSandbox);
+    const whToken = mudouConta ? null : atual?.asaasWebhookToken ?? null;
+    const whId = mudouConta ? null : atual?.asaasWebhookId ?? null;
 
     // Raw SQL: inclui atualizadoEm (NOT NULL @updatedAt sem default no PostgreSQL)
     await prisma.$executeRaw`
@@ -81,14 +89,14 @@ export async function POST(req: NextRequest) {
         id, "taxaMinimaFiscal", "aliquotaImposto", "nomeEmpresa", "cnpj", "emailSistema",
         "telefone", "endereco", "aliquotaPIS", "aliquotaCOFINS", "aliquotaIRPJ",
         "aliquotaCSLL", "aliquotaISS", "aliquotaIOF",
-        "c6BankAccessToken", "c6BankPersonId", "c6BankWebhookSecret", "c6BankSandbox",
+        "asaasApiKey", "asaasSandbox", "asaasWebhookToken", "asaasWebhookId",
         "atualizadoEm"
       )
       VALUES (
         'default', ${tMF}, ${tAI}, ${nome}, ${cnpjVal}, ${emailVal},
         ${telVal}, ${endVal}, ${tPIS}, ${tCOFINS}, ${tIRPJ},
         ${tCSLL}, ${tISS}, ${tIOF},
-        ${c6Token}, ${c6PersonId}, ${c6WebhookSecret}, ${c6Sandbox},
+        ${asaasKey}, ${asaasSand}, ${whToken}, ${whId},
         NOW()
       )
       ON CONFLICT (id) DO UPDATE SET
@@ -105,10 +113,10 @@ export async function POST(req: NextRequest) {
         "aliquotaCSLL" = ${tCSLL},
         "aliquotaISS" = ${tISS},
         "aliquotaIOF" = ${tIOF},
-        "c6BankAccessToken" = ${c6Token},
-        "c6BankPersonId" = ${c6PersonId},
-        "c6BankWebhookSecret" = ${c6WebhookSecret},
-        "c6BankSandbox" = ${c6Sandbox},
+        "asaasApiKey" = ${asaasKey},
+        "asaasSandbox" = ${asaasSand},
+        "asaasWebhookToken" = ${whToken},
+        "asaasWebhookId" = ${whId},
         "atualizadoEm" = NOW()
     `;
 

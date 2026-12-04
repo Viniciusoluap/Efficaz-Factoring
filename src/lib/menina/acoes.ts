@@ -342,10 +342,12 @@ export async function executarPendencia(
       const r = await prorrogarTitulo(par.tituloId, { novaData: par.novaData, taxaCliente: par.taxaCliente, taxaFornecedor: par.taxaFornecedor });
       resultado = r.body; sucesso = r.status < 300;
       texto = sucesso ? `✅ Prorrogado para ${dataBR(par.novaData)}. Encargo da prorrogação: ${real(n2(r.body.encargoProrrogacao))}.` : `❌ Não consegui prorrogar: ${r.body.error}`;
+      if (r.body?.avisoAsaas) texto += `\n⚠️ ${r.body.avisoAsaas}`;
     } else if (p.acao === 'registrar_pagamento_parcial') {
       const r = await registrarPagamentoParcial(par.tituloId, { valorPagamento: par.valorPagamento });
       resultado = r.body; sucesso = r.status < 300;
       texto = sucesso ? `✅ Pagamento de ${real(n2(r.body.valorPago))} registrado. Saldo agora: ${real(n2(r.body.saldo))}.` : `❌ Não consegui registrar: ${r.body.error}`;
+      if (r.body?.avisoAsaas) texto += `\n⚠️ ${r.body.avisoAsaas}`;
     } else if (p.acao === 'dar_baixa_titulo') {
       const ok: string[] = [], jaEstavam: string[] = [], falhas: string[] = [];
       for (const id of par.tituloIds ?? []) {
@@ -353,6 +355,7 @@ export async function executarPendencia(
         if (t?.status === 'LIQUIDADO') { jaEstavam.push(t.numero); continue; }
         const r = await darBaixaTitulo(id);
         if (r.status < 300) ok.push(t?.numero ?? id);
+        if (r.body?.avisoAsaas) falhas.push(`${t?.numero ?? id}: ${r.body.avisoAsaas}`);
         else falhas.push(`${t?.numero ?? id} (${r.body.error})`);
       }
       resultado = { baixados: ok, jaLiquidados: jaEstavam, falhas }; sucesso = falhas.length === 0;

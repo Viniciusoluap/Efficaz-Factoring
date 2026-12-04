@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Save, Settings, AlertCircle, CheckCircle, Info, Building2, Sparkles, ChevronRight } from 'lucide-react';
+import { Save, Settings, AlertCircle, CheckCircle, Info, Building2, Sparkles, ChevronRight, PlugZap, BellRing, Loader2 } from 'lucide-react';
 
 const defaultForm = {
   nomeEmpresa: 'Efficaz Factoring',
@@ -18,10 +18,8 @@ const defaultForm = {
   aliquotaCSLL: '9',
   aliquotaISS: '5',
   aliquotaIOF: '0.38',
-  c6BankAccessToken: '',
-  c6BankPersonId: '',
-  c6BankWebhookSecret: '',
-  c6BankSandbox: 'true',
+  asaasApiKey: '',
+  asaasSandbox: 'false',
 };
 
 export default function ConfiguracoesPage() {
@@ -31,12 +29,14 @@ export default function ConfiguracoesPage() {
   const [erroMsg, setErroMsg] = useState('');
   // Só permite salvar depois de ler a configuração atual (evita sobrescrever com os valores padrão)
   const [carregado, setCarregado] = useState(false);
-  const [c6Salvo, setC6Salvo] = useState({ token: false, webhook: false });
+  const [asaasSalvo, setAsaasSalvo] = useState({ chave: false, webhook: false });
+  const [asaasMsg, setAsaasMsg] = useState<{ ok: boolean; texto: string } | null>(null);
+  const [asaasOcupado, setAsaasOcupado] = useState(false);
 
   useEffect(() => {
     fetch('/api/configuracoes').then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then(d => {
       setCarregado(true);
-      if (d) setC6Salvo({ token: !!d.c6BankConfigurado, webhook: !!d.c6BankWebhookConfigurado });
+      if (d) setAsaasSalvo({ chave: !!d.asaasConfigurado, webhook: !!d.asaasWebhookConfigurado });
       if (d) setForm({
         nomeEmpresa: d.nomeEmpresa ?? 'Efficaz Factoring',
         cnpj: d.cnpj ?? '04.578.232/0001-82',
@@ -52,10 +52,8 @@ export default function ConfiguracoesPage() {
         aliquotaISS: String(d.aliquotaISS ?? 5),
         aliquotaIOF: String(d.aliquotaIOF ?? 0.38),
         // Segredos nunca vêm do servidor: em branco = manter o valor salvo
-        c6BankAccessToken: '',
-        c6BankPersonId: d.c6BankPersonId ?? '',
-        c6BankWebhookSecret: '',
-        c6BankSandbox: d.c6BankSandbox === false ? 'false' : 'true',
+        asaasApiKey: '',
+        asaasSandbox: d.asaasSandbox === true ? 'true' : 'false',
       });
     }).catch(() => {
       setErroMsg('Não foi possível carregar as configurações atuais. Recarregue a página antes de salvar.');
@@ -86,10 +84,13 @@ export default function ConfiguracoesPage() {
         body: JSON.stringify({
           ...form,
           aliquotaImposto: String(totalImpostos.toFixed(2)),
-          c6BankSandbox: form.c6BankSandbox === 'true',
+          asaasSandbox: form.asaasSandbox === 'true',
         }),
       });
       if (res.ok) {
+        const salvo = await res.json().catch(() => null);
+        if (salvo) setAsaasSalvo({ chave: !!salvo.asaasConfigurado, webhook: !!salvo.asaasWebhookConfigurado });
+        setForm(p => ({ ...p, asaasApiKey: '' }));
         setStatus('ok');
       } else {
         const body = await res.json().catch(() => ({}));
@@ -103,7 +104,31 @@ export default function ConfiguracoesPage() {
     finally { setLoading(false); }
   };
 
-  const c6Ativo = Boolean((form.c6BankAccessToken || c6Salvo.token) && form.c6BankPersonId);
+  const testarAsaas = async () => {
+    setAsaasOcupado(true); setAsaasMsg(null);
+    try {
+      const r = await fetch('/api/asaas/testar', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey: form.asaasApiKey, sandbox: form.asaasSandbox === 'true' }),
+      });
+      const d = await r.json().catch(() => ({}));
+      setAsaasMsg(d.ok
+        ? { ok: true, texto: `Funcionou (${d.ambiente}). Saldo: ${Number(d.saldo).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}` }
+        : { ok: false, texto: d.error || `Erro ${r.status}` });
+    } catch { setAsaasMsg({ ok: false, texto: 'Erro de rede.' }); }
+    finally { setAsaasOcupado(false); }
+  };
+
+  const ativarAvisoAsaas = async () => {
+    setAsaasOcupado(true); setAsaasMsg(null);
+    try {
+      const r = await fetch('/api/asaas/webhook', { method: 'POST' });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { setAsaasSalvo(v => ({ ...v, webhook: true })); setAsaasMsg({ ok: true, texto: 'Aviso de pagamento ativado no Asaas.' }); }
+      else setAsaasMsg({ ok: false, texto: d.error || `Erro ${r.status}` });
+    } catch { setAsaasMsg({ ok: false, texto: 'Erro de rede.' }); }
+    finally { setAsaasOcupado(false); }
+  };
 
   return (
     <div className="max-w-2xl space-y-5">
@@ -196,76 +221,69 @@ export default function ConfiguracoesPage() {
           </div>
         </div>
 
-        {/* C6 Bank */}
+        {/* Asaas */}
         <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="font-semibold text-gray-700 flex items-center gap-2">
-              <Building2 className="w-4 h-4" /> C6 Bank — Emissão de Boletos
+              <Building2 className="w-4 h-4" /> Asaas — boletos, saldo e extrato
             </h2>
-            {c6Ativo ? (
-              <span className="text-xs bg-green-50 text-green-700 font-semibold px-3 py-1 rounded-full border border-green-200">
-                Ativo
-              </span>
+            {asaasSalvo.chave ? (
+              <span className="text-xs bg-green-50 text-green-700 font-semibold px-3 py-1 rounded-full border border-green-200">Chave salva</span>
             ) : (
-              <span className="text-xs bg-gray-100 text-gray-500 font-semibold px-3 py-1 rounded-full border border-gray-200">
-                Não configurado
-              </span>
+              <span className="text-xs bg-gray-100 text-gray-500 font-semibold px-3 py-1 rounded-full border border-gray-200">Não configurado</span>
             )}
           </div>
 
-          <div className="bg-amber-50 border border-amber-100 rounded-xl px-4 py-3 text-xs text-amber-700">
-            Acesse <span className="font-semibold">developers.c6bank.com.br</span> → Cadastro para obter o Access Token e Person ID. Após aprovação, cole as credenciais abaixo.
+          <div className="bg-blue-50 border border-blue-100 rounded-xl px-4 py-3 text-xs text-blue-800 space-y-1">
+            <p>No app do Asaas: <strong>menu do usuário › Integrações › Chaves de API › Gerar chave</strong>. Copie e cole aqui; depois de salva, ela não aparece mais.</p>
+            <p>A conta precisa estar <strong>aprovada</strong> no Asaas para emitir boletos. O Asaas não manda e-mail nem SMS ao sacado: a cobrança fica com vocês.</p>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div className="col-span-2">
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Access Token (Bearer)</label>
-              <input
-                type="password"
-                className={inputCls}
-                value={form.c6BankAccessToken}
-                onChange={e => set('c6BankAccessToken', e.target.value)}
-                placeholder={c6Salvo.token ? "•••••• salvo (deixe em branco para manter)" : "Token fornecido pelo C6 Bank"}
-                autoComplete="new-password"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Person ID</label>
-              <input
-                className={inputCls}
-                value={form.c6BankPersonId}
-                onChange={e => set('c6BankPersonId', e.target.value)}
-                placeholder="ID numérico da conta"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Webhook Secret</label>
-              <input
-                type="password"
-                className={inputCls}
-                value={form.c6BankWebhookSecret}
-                onChange={e => set('c6BankWebhookSecret', e.target.value)}
-                placeholder={c6Salvo.webhook ? "•••••• salvo (deixe em branco para manter)" : "Para validar notificações de pagamento"}
-                autoComplete="new-password"
-              />
-              <p className="text-xs text-gray-400 mt-0.5">URL do webhook: <span className="font-mono">/api/boletos/webhook</span></p>
-            </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Chave da API do Asaas</label>
+            <input
+              type="password"
+              className={inputCls}
+              value={form.asaasApiKey}
+              onChange={e => set('asaasApiKey', e.target.value)}
+              placeholder={asaasSalvo.chave ? '•••••• salva (deixe em branco para manter)' : '$aact_…'}
+              autoComplete="new-password"
+            />
           </div>
 
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => set('c6BankSandbox', form.c6BankSandbox === 'true' ? 'false' : 'true')}
-              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${form.c6BankSandbox === 'true' ? 'bg-amber-400' : 'bg-blue-600'}`}
+              onClick={() => set('asaasSandbox', form.asaasSandbox === 'true' ? 'false' : 'true')}
+              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${form.asaasSandbox === 'true' ? 'bg-amber-400' : 'bg-blue-600'}`}
+              aria-label="Alternar ambiente do Asaas"
             >
-              <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${form.c6BankSandbox === 'true' ? 'translate-x-1' : 'translate-x-4'}`} />
+              <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${form.asaasSandbox === 'true' ? 'translate-x-1' : 'translate-x-4'}`} />
             </button>
             <span className="text-xs text-gray-600 font-medium">
-              {form.c6BankSandbox === 'true'
-                ? 'Sandbox (testes) — boletos não são reais'
-                : 'Produção — boletos oficiais para cobrança'}
+              {form.asaasSandbox === 'true' ? 'Sandbox (testes) — boletos não são reais' : 'Produção — boletos reais'}
             </span>
           </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={testarAsaas} disabled={asaasOcupado || (!form.asaasApiKey && !asaasSalvo.chave)}
+              className="flex items-center gap-2 border border-gray-200 text-gray-700 hover:bg-gray-50 font-medium px-4 py-2 rounded-xl text-sm disabled:opacity-50">
+              {asaasOcupado ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlugZap className="w-4 h-4" />} Testar
+            </button>
+            <button type="button" onClick={ativarAvisoAsaas} disabled={asaasOcupado || !asaasSalvo.chave}
+              className="flex items-center gap-2 border border-gray-200 text-gray-700 hover:bg-gray-50 font-medium px-4 py-2 rounded-xl text-sm disabled:opacity-50"
+              title={!asaasSalvo.chave ? 'Salve a chave primeiro' : undefined}>
+              <BellRing className="w-4 h-4" /> {asaasSalvo.webhook ? 'Refazer aviso de pagamento' : 'Ativar aviso de pagamento'}
+            </button>
+            <span className={`text-xs font-semibold px-2.5 py-1 rounded-full border ${asaasSalvo.webhook ? 'bg-green-50 text-green-700 border-green-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+              {asaasSalvo.webhook ? 'Baixa automática ligada' : 'Baixa automática desligada'}
+            </span>
+          </div>
+          <p className="text-xs text-gray-400">
+            Com o aviso ativo, quando o sacado paga, o título vira LIQUIDADO sozinho e a Menina avisa a equipe no WhatsApp.
+            Se trocar a chave ou o ambiente, salve e ative o aviso de novo.
+          </p>
+          {asaasMsg && <p className={`text-xs ${asaasMsg.ok ? 'text-green-700' : 'text-red-600'}`}>{asaasMsg.texto}</p>}
         </div>
 
         {status === 'ok' && (

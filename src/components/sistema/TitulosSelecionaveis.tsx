@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { format } from 'date-fns';
 import { CheckSquare, Square, FileText, Mail, Download, Loader2, X, Send } from 'lucide-react';
 import { formatarMoeda, formatarCpfCnpj } from '@/lib/calculos';
@@ -55,10 +56,11 @@ type Props = {
   clienteRepresentanteNome?: string;
   clienteRepresentanteCpf?: string;
   isPaga?: boolean;
-  c6BankConfigurado?: boolean;
+  boletoConfigurado?: boolean;
 };
 
-export default function TitulosSelecionaveis({ titulos, totais, operacaoId, operacaoNumero, clienteNome, clienteCpfCnpj, clienteRepresentanteNome, clienteRepresentanteCpf, isPaga, c6BankConfigurado }: Props) {
+export default function TitulosSelecionaveis({ titulos, totais, operacaoId, operacaoNumero, clienteNome, clienteCpfCnpj, clienteRepresentanteNome, clienteRepresentanteCpf, isPaga, boletoConfigurado }: Props) {
+  const router = useRouter();
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
   const [loadingPdf, setLoadingPdf] = useState(false);
   const [loadingEmail, setLoadingEmail] = useState(false);
@@ -111,7 +113,7 @@ export default function TitulosSelecionaveis({ titulos, totais, operacaoId, oper
     if (!sel.length) return;
     setLoadingPdf(true);
     try {
-      if (c6BankConfigurado) {
+      if (boletoConfigurado) {
         const boletos = sel.filter(t => t.tipo === 'BOLETO');
         if (boletos.length > 0) {
           const res = await fetch('/api/boletos/emitir-lote', {
@@ -122,13 +124,19 @@ export default function TitulosSelecionaveis({ titulos, totais, operacaoId, oper
           if (res.ok) {
             const data = await res.json();
             const mapa: Record<string, string> = {};
-            for (const r of (data.titulos ?? [])) mapa[r.id] = r.linhaDigitavel;
+            const falhas: string[] = [];
+            for (const r of (data.titulos ?? [])) {
+              if (r.linhaDigitavel) mapa[r.id] = r.linhaDigitavel;
+              else if (r.erro) falhas.push(`${boletos.find(b => b.id === r.id)?.numero ?? r.id}: ${r.erro}`);
+            }
             sel = sel.map(t => t.tipo === 'BOLETO' && mapa[t.id]
               ? { ...t, linhaDigitavel: mapa[t.id] }
               : t);
+            if (falhas.length) alert(`Alguns boletos não saíram no Asaas (o PDF sai sem a linha digitável deles):\n${falhas.join('\n')}`);
+            router.refresh();
           } else {
             // Gera o PDF mesmo assim, mas avisa que o boleto não saiu com a linha digitável oficial
-            alert('Não foi possível emitir os boletos no C6 Bank agora. O PDF será gerado sem a linha digitável oficial.');
+            alert('Não foi possível emitir os boletos no Asaas agora. O PDF será gerado sem a linha digitável oficial.');
           }
         }
       }

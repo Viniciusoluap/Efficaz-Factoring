@@ -18,6 +18,7 @@ const titulos: Record<string, string> = {
   '/sistema/fornecedores': 'Fornecedores',
   '/sistema/fornecedores/novo': 'Novo Fornecedor',
   '/sistema/relatorios': 'Relatórios',
+  '/sistema/banco': 'Conta Asaas — Saldo e Extrato',
   '/sistema/configuracoes': 'Configurações',
   '/sistema/configuracoes/menina': 'Menina — Assistente de IA',
   '/sistema/portal': 'Meu Relatório',

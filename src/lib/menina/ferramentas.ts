@@ -12,6 +12,7 @@ import {
 import { hojeBR, diaBR, diasEntre, somarDias, inicioDoDiaBR, limitesMesBR, limitesAnoBR, formatarDataBR, ehFeriado } from '@/lib/datas';
 import { calcular, OPERACOES_CALCULADORA, type OperacaoCalculadora } from '@/lib/hp12c';
 import { NOMES_ESCRITA, prepararAcao } from './acoes';
+import { lerConfigAsaas, saldo as saldoAsaas, extrato as extratoAsaas, consultarCobranca, TIPO_LANCAMENTO } from '@/lib/asaas';
 import { NOMES_MEMORIA, executarMemoria } from './memoria';
 
 export interface Contexto {
@@ -304,6 +305,21 @@ export const FERRAMENTAS_LEITURA: Ferramenta[] = [
     }, ['operacao']),
     strict: true,
   },
+  {
+    name: 'saldo_conta',
+    description: 'Saldo disponível agora na conta Asaas da empresa (de onde saem os boletos). Use quando perguntarem saldo, quanto tem na conta etc.',
+    input_schema: obj({}),
+    strict: true,
+  },
+  {
+    name: 'extrato_conta',
+    description: 'Extrato da conta Asaas (entradas e saídas: boletos recebidos, tarifas, transferências) num período. Padrão: últimos 7 dias.',
+    input_schema: obj({
+      de: str('Data inicial (AAAA-MM-DD).'),
+      ate: str('Data final (AAAA-MM-DD).'),
+    }),
+    strict: true,
+  },
 ];
 
 // ─── Execução ────────────────────────────────────────────────────────────────
@@ -349,7 +365,7 @@ const executores: Record<string, Executor> = {
         pagamentos: { orderBy: { data: 'asc' } },
       },
     });
-    const detalhes = titulos.map(t => {
+    const detalhes = await Promise.all(titulos.map(async t => {
       const fiscal = impostoDoTitulo(t, config);
       const d2 = calcularDataD2(new Date(t.dataVencimento));
       return {
@@ -376,9 +392,12 @@ const executores: Record<string, Executor> = {
           em: formatarDataBR(p.criadoEm),
         })),
         pagamentos_parciais: t.pagamentos.map(p => ({ valor: n2(p.valor), data: formatarDataBR(p.data) })),
+        boleto_asaas: t.boletoProvedor === 'ASAAS' && t.boletoId
+          ? { emitido_em: t.boletoEmitidoEm ? formatarDataBR(t.boletoEmitidoEm) : null, linha_digitavel: t.linhaDigitavel, link: t.boletoUrl, situacao_no_asaas: await situacaoBoleto(t.boletoId) }
+          : null,
         observacoes: t.observacoes ?? null,
       };
-    });
+    }));
     return detalhes.length === 1 ? detalhes[0] : { aviso: 'Mais de um título com esse número.', titulos: detalhes };
   },
 
@@ -752,6 +771,35 @@ const executores: Record<string, Executor> = {
     return { de: formatarDataBR(inicioDoDiaBR(a)), ate: formatarDataBR(inicioDoDiaBR(b)), dias_corridos: corridos, dias_uteis: corridos >= 0 ? uteis : -uteis, feriados_em_dia_de_semana: feriados };
   },
 
+  async saldo_conta() {
+    const cfg = await lerConfigAsaas();
+    if (!cfg) return { erro: 'A conta Asaas ainda não está configurada no sistema.' };
+    return { saldo_disponivel: n2(await saldoAsaas(cfg)), ambiente: cfg.sandbox ? 'sandbox (testes)' : 'produção', consultado_em: formatarDataBR(new Date()) };
+  },
+
+  async extrato_conta(e) {
+    const cfg = await lerConfigAsaas();
+    if (!cfg) return { erro: 'A conta Asaas ainda não está configurada no sistema.' };
+    const ate = e.ate ? diaISO(exigirDia(e.ate, 'ate')) : hojeBR();
+    const de = e.de ? diaISO(exigirDia(e.de, 'de')) : somarDias(ate, -7);
+    if (de > ate) return { erro: 'A data inicial é depois da final.' };
+    const r = await extratoAsaas(cfg, { de, ate, limit: 100 });
+    const lista = r.data ?? [];
+    return {
+      periodo: `${formatarDataBR(inicioDoDiaBR(de))} a ${formatarDataBR(inicioDoDiaBR(ate))}`,
+      lancamentos: lista.map(l => ({
+        data: formatarDataBR(new Date(`${l.date.slice(0, 10)}T12:00:00Z`)),
+        tipo: TIPO_LANCAMENTO[l.type] ?? l.type,
+        descricao: l.description,
+        valor: n2(l.value),
+        saldo_apos: n2(l.balance),
+      })),
+      total_entradas: n2(lista.filter(l => l.value > 0).reduce((s, l) => s + l.value, 0)),
+      total_saidas: n2(lista.filter(l => l.value < 0).reduce((s, l) => s + l.value, 0)),
+      ...(r.hasMore ? { aviso: `Mostrando ${lista.length} de ${r.totalCount}; peça um período menor para ver tudo.` } : {}),
+    };
+  },
+
   async calculadora(e) {
     const op = String(e.operacao) as OperacaoCalculadora;
     if (!OPERACOES_CALCULADORA.includes(op)) return { erro: 'Operação desconhecida.' };
@@ -759,6 +807,22 @@ const executores: Record<string, Executor> = {
     return calcular(op, p);
   },
 };
+
+const STATUS_BOLETO: Record<string, string> = {
+  PENDING: 'aguardando pagamento', OVERDUE: 'vencido sem pagamento', RECEIVED: 'pago (crédito disponível)',
+  CONFIRMED: 'pago (crédito ainda não disponível)', RECEIVED_IN_CASH: 'recebido em dinheiro', REFUNDED: 'estornado',
+};
+async function situacaoBoleto(id: string) {
+  try {
+    const cfg = await lerConfigAsaas();
+    if (!cfg) return 'Asaas não configurado';
+    const c = await consultarCobranca(cfg, id);
+    if (c.deleted) return 'cancelado no Asaas';
+    return STATUS_BOLETO[c.status] ?? c.status;
+  } catch {
+    return 'não consegui consultar o Asaas agora';
+  }
+}
 
 async function acharPessoa(tipo: 'cliente' | 'fornecedor', texto: string) {
   const t = texto.trim();

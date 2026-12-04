@@ -32,6 +32,8 @@ export default function PagamentoParcialBtn({ tituloId, valorAtual, onSuccess }:
         body: JSON.stringify({ valorPagamento: pgto }),
       });
       if (!res.ok) throw new Error((await res.json()).error ?? 'Erro ao registrar.');
+      const dados = await res.json().catch(() => ({}));
+      if (dados?.avisoAsaas) alert(dados.avisoAsaas);
       setAberto(false);
       setValorPagamento('');
       router.refresh();

@@ -152,6 +152,8 @@ model Titulo {
   linhaDigitavel      String?
   boletoUrl           String?
   boletoEmitidoEm     DateTime?
+  boletoProvedor      String?      // ASAAS
+  boletoPix           String?      @db.Text // Pix copia-e-cola do boleto (quando houver)
   clienteId           String?
   cliente             Cliente?     @relation(fields: [clienteId], references: [id])
   fornecedorId        String?
@@ -293,6 +295,11 @@ model Configuracao {
   c6BankPersonId        String?  // person_Id header (ID numérico da conta)
   c6BankWebhookSecret   String?  // Secret para validar webhooks de pagamento
   c6BankSandbox         Boolean  @default(true)
+  // Asaas — boletos, saldo e extrato (substitui o C6). Segredos nunca voltam ao navegador.
+  asaasApiKey           String?
+  asaasSandbox          Boolean  @default(false)
+  asaasWebhookToken     String?
+  asaasWebhookId        String?
   atualizadoEm          DateTime @updatedAt
 
   @@map("configuracoes")

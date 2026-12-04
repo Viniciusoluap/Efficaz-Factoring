@@ -23,7 +23,7 @@ const FERRAMENTA_LABEL: Record<string, string> = {
   simular_prorrogacao: 'Simulou prorrogação', calcular_d2: 'Calculou D+2', dias_uteis: 'Contou dias úteis', calculadora: 'Calculadora HP 12C',
   criar_operacao: 'Preparou operação (aguardando SIM)', prorrogar_titulo: 'Preparou prorrogação (aguardando SIM)',
   registrar_pagamento_parcial: 'Preparou pagamento parcial (aguardando SIM)', dar_baixa_titulo: 'Preparou baixa (aguardando SIM)',
-  agendar_lembrete: 'Preparou lembrete (aguardando SIM)', lembrar: 'Guardou na memória', esquecer: 'Apagou da memória', lembretes: 'Enviou lembretes de vencimento',
+  agendar_lembrete: 'Preparou lembrete (aguardando SIM)', lembrar: 'Guardou na memória', esquecer: 'Apagou da memória', saldo_conta: 'Consultou saldo Asaas', extrato_conta: 'Consultou extrato Asaas', 'asaas:boleto_pago': '💰 Boleto pago (baixa automática)', lembretes: 'Enviou lembretes de vencimento',
   'executou:criar_operacao': '✅ Criou operação', 'executou:prorrogar_titulo': '✅ Prorrogou título',
   'executou:registrar_pagamento_parcial': '✅ Registrou pagamento parcial', 'executou:dar_baixa_titulo': '✅ Deu baixa',
   'executou:agendar_lembrete': '✅ Agendou lembrete',

@@ -25,7 +25,7 @@ export default async function OperacaoDetalhePage({ params }: { params: { id: st
 
   let opConfig: any = null;
   try {
-    const cfgRows = await prisma.$queryRaw<any[]>`SELECT "taxaMinimaFiscal", "aliquotaImposto" FROM configuracoes WHERE id = 'default'`;
+    const cfgRows = await prisma.$queryRaw<any[]>`SELECT "taxaMinimaFiscal", "aliquotaImposto", ("asaasApiKey" IS NOT NULL) AS "asaasConfigurado" FROM configuracoes WHERE id = 'default'`;
     opConfig = cfgRows[0] ?? null;
   } catch {}
 
@@ -82,7 +82,7 @@ export default async function OperacaoDetalhePage({ params }: { params: { id: st
     custoCedente: Number(t.custoCedente),
   }));
 
-  const c6BankConfigurado = Boolean(opConfig?.c6BankAccessToken && opConfig?.c6BankPersonId);
+  const boletoConfigurado = Boolean(opConfig?.asaasConfigurado);
 
   const titulosTabela: TituloTabela[] = operacao.titulos.map(t => ({
     id: t.id,
@@ -230,7 +230,7 @@ export default async function OperacaoDetalhePage({ params }: { params: { id: st
         clienteRepresentanteNome={operacao.cliente?.representanteNome ?? undefined}
         clienteRepresentanteCpf={operacao.cliente?.representanteCpf ?? undefined}
         isPaga={isPaga}
-        c6BankConfigurado={c6BankConfigurado}
+        boletoConfigurado={boletoConfigurado}
       />
 
       {/* Documentos Assinados */}

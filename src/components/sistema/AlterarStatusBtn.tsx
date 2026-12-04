@@ -39,6 +39,8 @@ export default function AlterarStatusBtn({
         body: JSON.stringify({ status: novoStatus }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Erro ao alterar status.');
+      const dados = await res.json().catch(() => ({}));
+      if (dados?.avisoAsaas) alert(dados.avisoAsaas);
       router.refresh();
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Erro ao alterar status.');
