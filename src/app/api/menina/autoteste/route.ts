@@ -54,7 +54,11 @@ export async function POST(req: NextRequest) {
   try {
     if (cenario === 1) {
       await fala('Oi Menina, quero fazer uma custódia');
-      ok = resposta.length > 10; motivo = ok ? 'respondeu' : 'resposta vazia';
+      // Custódia = operação: tem de pedir os dados (cliente/títulos/taxa), nunca dizer que não existe
+      const pedeDados = /cliente|t[íi]tulo|taxa|cheque/i.test(resposta);
+      const negou = /n[ãa]o (tenho|existe|há|ha|é uma fun|tem (um|uma) (tipo|fun))/i.test(resposta) && /cust[óo]dia/i.test(resposta);
+      ok = pedeDados && !negou;
+      motivo = `pede os dados=${pedeDados}; disse que não existe custódia=${negou}`;
     } else if (cenario === 2) {
       const hoje = hojeBR(), venc = somarDias(hoje, 30);
       const esperado = calcularOperacao({
