@@ -20,6 +20,7 @@ export type DadosTitulo = {
   spreadLiquido: number;
   impostoProvisao: number;
   clienteNome?: string;
+  clienteCpfCnpj?: string;
   clienteEmail?: string;
   clienteTelefone?: string;
   clienteEndereco?: string;
@@ -139,7 +140,7 @@ export async function gerarContratoPDF(dados: DadosTitulo, empresaConfig?: Empre
     `CESSIONÁRIA: ${EMPRESA.razaoSocial}, pessoa jurídica de direito privado, inscrita no CNPJ/MF sob o nº ${EMPRESA.cnpj}, com sede na ${EMPRESA.endereco}, ${EMPRESA.cidade}, ${EMPRESA.cep}, doravante denominada simplesmente "CESSIONÁRIA".`,
     y, L, W);
   y = paragrafo(doc,
-    `CEDENTE: ${dados.clienteNome ?? dados.emitenteNome}, inscrito(a) no CPF/CNPJ sob o nº ${formatarCpfCnpj(dados.emitenteCpfCnpj)}${buildContato(dados.clienteEndereco, dados.clienteTelefone, dados.clienteEmail)}, doravante denominado(a) simplesmente "CEDENTE".`,
+    `CEDENTE: ${dados.clienteNome ?? dados.emitenteNome}, inscrito(a) no CPF/CNPJ sob o nº ${formatarCpfCnpj(dados.clienteCpfCnpj ?? dados.emitenteCpfCnpj)}${buildContato(dados.clienteEndereco, dados.clienteTelefone, dados.clienteEmail)}, doravante denominado(a) simplesmente "CEDENTE".`,
     y, L, W);
   y = paragrafo(doc,
     `DEVEDOR / SACADO: ${dados.sacadoNome}, inscrito(a) no CPF/CNPJ sob o nº ${formatarCpfCnpj(dados.sacadoCpfCnpj)}, doravante denominado(a) simplesmente "DEVEDOR".`,
@@ -177,7 +178,8 @@ export async function gerarContratoPDF(dados: DadosTitulo, empresaConfig?: Empre
     head: [['Descrição', 'Valor / Prazo']],
     body: [
       ['Valor nominal do título (face value)', R(dados.valor)],
-      [`Fator de compra – taxa de cessão (${dados.taxaCliente.toFixed(4)}% a.m. × ${dados.prazo} dias)`, R(dados.encargo)],
+      [`Taxa de cessão (fator de compra)`, `${dados.taxaCliente.toFixed(4)}% a.m.`],
+      ['Encargo da cessão', R(dados.encargo)],
       ['Valor líquido a ser pago ao CEDENTE (art. 290 CC)', R(dados.valorLiquidoCliente)],
       ['Prazo total até o vencimento', `${dados.prazo} dias`],
       ['Data de emissão do título', dados.dataEmissao],
@@ -302,14 +304,14 @@ export async function gerarContratoPDF(dados: DadosTitulo, empresaConfig?: Empre
   doc.setFontSize(8);
   doc.setTextColor(15, 23, 42);
   doc.text(EMPRESA.razaoSocial, L, y, { maxWidth: 78 });
-  doc.text(dados.emitenteNome, 112, y, { maxWidth: 78 });
+  doc.text(dados.clienteNome ?? dados.emitenteNome, 112, y, { maxWidth: 78 });
   y += 5;
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(110, 110, 130);
   doc.text(`CNPJ: ${EMPRESA.cnpj}`, L, y);
-  doc.text(`CPF/CNPJ: ${formatarCpfCnpj(dados.emitenteCpfCnpj)}`, 112, y);
+  doc.text(`CPF/CNPJ: ${formatarCpfCnpj(dados.clienteCpfCnpj ?? dados.emitenteCpfCnpj)}`, 112, y);
   y += 5;
   doc.text('CESSIONÁRIA', L, y);
   doc.text('CEDENTE', 112, y);
@@ -548,7 +550,7 @@ export async function gerarContratoOperacaoPDF(operacao: OperacaoPDF, titulos: T
     body: titulosOrdenados.map(t => [
       t.numero,
       tipoLabel[t.tipo] ?? t.tipo,
-      `${t.sacadoNome}\n${t.sacadoCpfCnpj}`,
+      `${t.sacadoNome}\n${formatarCpfCnpj(t.sacadoCpfCnpj)}`,
       t.dataVencimento,
       `${t.prazo}d`,
       R(t.valor),
@@ -693,6 +695,8 @@ export async function gerarContratoOperacaoPDF(operacao: OperacaoPDF, titulos: T
     y += 16;
   }
 
+  // Bloco de testemunhas não pode cair sob o rodapé
+  if (y + 30 > 265) { doc.addPage(); y = 22; }
   doc.setTextColor(100, 100, 120);
   doc.setFontSize(7.5);
   doc.text('Testemunha 1:', L, y);
@@ -752,7 +756,7 @@ export async function gerarContratoFornecedorPDF(
 
   const totalValor     = titulosOrdenados.reduce((s, t) => s + t.valor, 0);
   const totalCusto     = titulosOrdenados.reduce((s, t) => s + t.custoCedente, 0);
-  const totalDeposito  = totalValor - totalCusto; // valor que o fornecedor deposita na Efficaz
+  const totalDeposito  = Math.round((totalValor - totalCusto) * 100) / 100; // valor que o fornecedor deposita na Efficaz
 
   // ── CABEÇALHO ─────────────────────────────────────────────────────────────
   doc.setFillColor(15, 23, 42);
@@ -834,7 +838,7 @@ export async function gerarContratoFornecedorPDF(
     body: titulosOrdenados.map(t => [
       t.numero,
       t.tipo === 'PROMISSORIA' ? 'Promissória' : t.tipo === 'BOLETO' ? 'Boleto' : 'Cheque',
-      `${t.sacadoNome}\n${t.sacadoCpfCnpj}`,
+      `${t.sacadoNome}\n${formatarCpfCnpj(t.sacadoCpfCnpj)}`,
       t.dataVencimento,
       `${t.prazo}d`,
       R(t.valor),
@@ -984,15 +988,21 @@ function valorPorExtenso(valor: number): string {
     if (n < 1000) return cen[Math.floor(n / 100)] + (n % 100 ? ' e ' + toW(n % 100) : '');
     if (n < 1000000) {
       const m = Math.floor(n / 1000), r = n % 1000;
-      return (m === 1 ? 'mil' : toW(m) + ' mil') + (r ? (r < 100 ? ' e ' : ', ') + toW(r) : '');
+      // "e" quando o resto é menor que 100 ou centena redonda (mil e duzentos); vírgula nos demais
+      const usaE = r < 100 || r % 100 === 0;
+      return (m === 1 ? 'mil' : toW(m) + ' mil') + (r ? (usaE ? ' e ' : ', ') + toW(r) : '');
     }
     const m = Math.floor(n / 1000000), r = n % 1000000;
-    return (m === 1 ? 'um milhão' : toW(m) + ' milhões') + (r ? ', ' + toW(r) : '');
+    return (m === 1 ? 'um milhão' : toW(m) + ' milhões') + (r ? (r < 100 || r % 100 === 0 && r < 1000 ? ' e ' : ', ') + toW(r) : '');
   };
-  const reais = Math.floor(valor);
-  const cts = Math.round((valor - reais) * 100);
+  // Trabalha em centavos inteiros para não sobrar "cem centavos" por arredondamento
+  const totalCts = Math.round(valor * 100);
+  const reais = Math.floor(totalCts / 100);
+  const cts = totalCts % 100;
   let s = '';
-  if (reais > 0) s += toW(reais) + (reais === 1 ? ' real' : ' reais');
+  // "um milhão de reais" quando o número termina exatamente em milhão(ões)
+  const deReais = reais >= 1000000 && reais % 1000000 === 0;
+  if (reais > 0) s += toW(reais) + (reais === 1 ? ' real' : deReais ? ' de reais' : ' reais');
   if (cts > 0) s += (reais > 0 ? ' e ' : '') + toW(cts) + (cts === 1 ? ' centavo' : ' centavos');
   if (!s) return 'Zero reais';
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -1037,7 +1047,7 @@ function gerarPaginaPromissoria(doc: jsPDF, t: TituloDocumentoItem, clienteNome?
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'bold');
   doc.text(`Nº ${t.numero}`, L, y);
-  doc.text(`R$ ${R(t.valor)}`, 210 - L, y, { align: 'right' });
+  doc.text(R(t.valor), 210 - L, y, { align: 'right' });
 
   y += 6;
   doc.setLineWidth(0.3);
@@ -1236,8 +1246,8 @@ function gerarPaginaCheque(doc: jsPDF, t: TituloDocumentoItem) {
 
   const info = [
     ['Cheque Nº', t.numero],
-    ['Emitente', `${t.emitenteNome}  |  CPF/CNPJ: ${t.emitenteCpfCnpj}`],
-    ['Sacado / Pagador', `${t.sacadoNome}  |  CPF/CNPJ: ${t.sacadoCpfCnpj}`],
+    ['Emitente', `${t.emitenteNome}  |  CPF/CNPJ: ${formatarCpfCnpj(t.emitenteCpfCnpj)}`],
+    ['Sacado / Pagador', `${t.sacadoNome}  |  CPF/CNPJ: ${formatarCpfCnpj(t.sacadoCpfCnpj)}`],
     ['Vencimento', t.dataVencimento],
     ['Emissão', t.dataEmissao],
     ['Prazo', `${t.prazo} dias`],
@@ -1267,6 +1277,7 @@ export type DadosProrrogacao = {
   taxaCliente: number;
   encargoProrrogacao: number;
   clienteNome?: string;
+  clienteCpfCnpj?: string;
   clienteRepresentanteNome?: string;
   clienteRepresentanteCpf?: string;
 };
@@ -1315,7 +1326,7 @@ export async function gerarContratoProrrogacaoPDF(dados: DadosProrrogacao, empre
     `CESSIONÁRIA: ${EMPRESA.razaoSocial}, pessoa jurídica de direito privado, inscrita no CNPJ/MF sob o nº ${EMPRESA.cnpj}, com sede na ${EMPRESA.endereco}, ${EMPRESA.cidade}, ${EMPRESA.cep}, doravante denominada simplesmente "CESSIONÁRIA".`,
     y, L, W);
   y = paragrafo(doc,
-    `CEDENTE: ${dados.clienteNome ?? dados.emitenteNome}, inscrito(a) no CPF/CNPJ sob o nº ${formatarCpfCnpj(dados.emitenteCpfCnpj)}, doravante denominado(a) simplesmente "CEDENTE".`,
+    `CEDENTE: ${dados.clienteNome ?? dados.emitenteNome}, inscrito(a) no CPF/CNPJ sob o nº ${formatarCpfCnpj(dados.clienteCpfCnpj ?? dados.emitenteCpfCnpj)}, doravante denominado(a) simplesmente "CEDENTE".`,
     y, L, W);
   if (dados.clienteRepresentanteNome && dados.clienteRepresentanteCpf) {
     y = paragrafo(doc,
@@ -1349,7 +1360,7 @@ export async function gerarContratoProrrogacaoPDF(dados: DadosProrrogacao, empre
   y = (doc as any).lastAutoTable.finalY + 6;
 
   y = paragrafo(doc,
-    `2.1. O prazo de vencimento do título supracitado fica prorrogado para ${dados.dataVencNova}, mediante o pagamento do encargo de prorrogação no valor de R$ ${dados.encargoProrrogacao.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}, calculado à taxa de ${dados.taxaCliente.toFixed(4)}% ao mês sobre o valor nominal do título, pelo período compreendido entre o vencimento original e a nova data de vencimento.`,
+    `2.1. O prazo de vencimento do título supracitado fica prorrogado para ${dados.dataVencNova}, mediante o pagamento do encargo de prorrogação no valor de R$ ${dados.encargoProrrogacao.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}, à taxa de ${dados.taxaCliente.toFixed(4)}% ao mês sobre o valor nominal do título.`,
     y, L, W);
   y = paragrafo(doc,
     '2.2. O encargo de prorrogação deverá ser pago pelo CEDENTE à CESSIONÁRIA na data de assinatura deste instrumento, ou conforme acordado entre as partes.',
@@ -1392,7 +1403,7 @@ export async function gerarContratoProrrogacaoPDF(dados: DadosProrrogacao, empre
   y += 5;
   doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(110, 110, 130);
   doc.text(`CNPJ: ${EMPRESA.cnpj}`, L, y);
-  doc.text(`CPF/CNPJ: ${formatarCpfCnpj(dados.emitenteCpfCnpj)}`, 112, y);
+  doc.text(`CPF/CNPJ: ${formatarCpfCnpj(dados.clienteCpfCnpj ?? dados.emitenteCpfCnpj)}`, 112, y);
   y += 5;
   doc.text('CESSIONÁRIA', L, y);
   doc.text('CEDENTE', 112, y);

@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import { formatarMoeda, calcularDataD2 } from '@/lib/calculos';
+import { formatarMoeda, ALIQUOTA_PADRAO, TAXA_MINIMA_PADRAO } from '@/lib/calculos';
 import { BarChart3, FileDown, Filter, RefreshCw, Pencil, Trash2, Loader2, AlertTriangle, CheckCircle2, Scale, DollarSign } from 'lucide-react';
 import Link from 'next/link';
 import ProrrogarBtn from '@/components/sistema/ProrrogarBtn';
 import PagamentoParcialBtn from '@/components/sistema/PagamentoParcialBtn';
-import { format, differenceInDays } from 'date-fns';
+import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 
 const MESES = [
@@ -25,18 +25,12 @@ type Dados = {
   fornecedores: { id: string; nome: string }[];
   config?: { aliquotaImposto: number; taxaMinimaFiscal?: number } | null;
   totalProrrogacoes?: number;
+  // Calculados no servidor com a configuração atual (cancelados fora das somas)
+  fiscalPeriodo?: Totais;
+  fiscalGeral?: Totais;
 };
-
-function calcBaseEspelhoTitulo(t: any, taxaMinima: number): number {
-  try {
-    const d2 = calcularDataD2(new Date(t.dataVencimento));
-    const prazo = differenceInDays(d2, new Date(t.dataEmissao));
-    return Math.max(0, ((Number(t.valor) * (taxaMinima / 100)) / 30) * prazo);
-  } catch { return 0; }
-}
-function calcBaseEspelhoTotal(titulos: any[], taxaMinima: number): number {
-  return titulos.reduce((sum, t) => sum + calcBaseEspelhoTitulo(t, taxaMinima), 0);
-}
+type Totais = { baseEspelho: number; imposto: number; spreadLiquido: number };
+const ZERO: Totais = { baseEspelho: 0, imposto: 0, spreadLiquido: 0 };
 function valorFontClass(value: string): string {
   const len = value.replace(/\s/g, '').length;
   if (len <= 4)  return 'text-2xl';
@@ -60,7 +54,7 @@ export default function RelatoriosPage() {
   const [baixandoId, setBaixandoId] = useState<string | null>(null);
   const [espelho, setEspelho] = useState(false);
   const [gerandoFat, setGerandoFat] = useState(false);
-  const taxaMinima = Number(dados?.config?.taxaMinimaFiscal ?? 0.5);
+  const taxaMinima = Number(dados?.config?.taxaMinimaFiscal ?? TAXA_MINIMA_PADRAO);
 
   const carregar = useCallback(() => {
     setLoading(true);
@@ -146,12 +140,13 @@ export default function RelatoriosPage() {
       doc.setTextColor(30, 30, 30);
       doc.text(`Resumo — ${periodoLabel}${espelho ? ' (Espelho Fiscal)' : ''}`, 14, 46);
 
-      const pdfRate = Number(dados.config?.aliquotaImposto ?? 38.63) / 100;
-      const pdfTaxaMinima = Number(dados.config?.taxaMinimaFiscal ?? 0.5);
+      const pdfRate = Number(dados.config?.aliquotaImposto ?? ALIQUOTA_PADRAO) / 100;
+      const pdfTaxaMinima = taxaMinima;
       const tp = dados.totaisPeriodo;
+      const fp = dados.fiscalPeriodo ?? ZERO;
       const spreadBrutoPDF = Number(tp._sum?.spreadBruto ?? 0);
-      const baseEspelhoPDF = espelho ? calcBaseEspelhoTotal(dados.titulos, pdfTaxaMinima) : 0;
-      const impostoPDF = espelho ? baseEspelhoPDF * pdfRate : spreadBrutoPDF * pdfRate;
+      const baseEspelhoPDF = fp.baseEspelho;
+      const impostoPDF = fp.imposto;
       const spreadLiquidoPDF = espelho ? baseEspelhoPDF - impostoPDF : spreadBrutoPDF - impostoPDF;
       const totalProrrgPDF = Number(dados.totalProrrogacoes ?? 0);
       autoTable(doc, {
@@ -186,9 +181,10 @@ export default function RelatoriosPage() {
       doc.text('Totais Gerais (acumulado)', 14, yGeral);
 
       const tg = dados.totaisGeral;
+      const fg = dados.fiscalGeral ?? ZERO;
       const spreadBrutoGeralPDF = Number(tg._sum?.spreadBruto ?? 0);
-      const baseEspelhoGeralPDF = espelho ? calcBaseEspelhoTotal(dados.titulos, pdfTaxaMinima) : 0;
-      const impostoGeralPDF = espelho ? baseEspelhoGeralPDF * pdfRate : spreadBrutoGeralPDF * pdfRate;
+      const baseEspelhoGeralPDF = fg.baseEspelho;
+      const impostoGeralPDF = fg.imposto;
       const spreadLiquidoGeralPDF = espelho ? baseEspelhoGeralPDF - impostoGeralPDF : spreadBrutoGeralPDF - impostoGeralPDF;
       autoTable(doc, {
         startY: yGeral + 4,
@@ -229,8 +225,8 @@ export default function RelatoriosPage() {
             t.tipo,
             format(new Date(t.dataVencimento), 'dd/MM/yyyy'),
             formatarMoeda(Number(t.valor)),
-            espelho ? formatarMoeda(calcBaseEspelhoTitulo(t, pdfTaxaMinima)) : formatarMoeda(Number(t.encargo)),
-            espelho ? formatarMoeda(calcBaseEspelhoTitulo(t, pdfTaxaMinima) * (1 - pdfRate)) : formatarMoeda(Number(t.spreadLiquido ?? 0)),
+            espelho ? formatarMoeda(Number(t.fiscalBaseEspelho ?? 0)) : formatarMoeda(Number(t.encargo)),
+            espelho ? formatarMoeda(Number(t.fiscalBaseEspelho ?? 0) - Number(t.fiscalImposto ?? 0)) : formatarMoeda(Number(t.fiscalSpreadLiquido ?? 0)),
             t.status === 'LIQUIDADO' ? 'Pago' : t.status === 'VENCIDO' ? 'Vencido' : 'Pendente',
           ]),
           styles: { fontSize: 7.5, cellPadding: 2 },
@@ -276,12 +272,13 @@ export default function RelatoriosPage() {
       const clienteNome = dados.clientes.find(c => c.id === clienteId)?.nome ?? 'Todos';
       const fornecedorNome = dados.fornecedores.find(f => f.id === fornecedorId)?.nome ?? 'Todos';
 
-      const rate = Number(dados.config?.aliquotaImposto ?? 38.63) / 100;
+      const rate = Number(dados.config?.aliquotaImposto ?? ALIQUOTA_PADRAO) / 100;
       const taxaMin = taxaMinima;
       const tp = dados.totaisPeriodo;
+      const fp = dados.fiscalPeriodo ?? ZERO;
       const spreadBrutoTotal = Number(tp._sum?.spreadBruto ?? 0);
-      const baseEspelhoTotal = calcBaseEspelhoTotal(dados.titulos, taxaMin);
-      const impostoTotal = baseEspelhoTotal * rate;
+      const baseEspelhoTotal = fp.baseEspelho;
+      const impostoTotal = fp.imposto;
       const lucroLiquidoTotal = spreadBrutoTotal - impostoTotal;
 
       doc.setFillColor(15, 118, 110);
@@ -333,8 +330,7 @@ export default function RelatoriosPage() {
           startY: yTitulos + 4,
           head: [['Nº', 'Tipo', 'Vencimento', 'Valor', 'Spread Bruto', 'Imposto Esp.', 'Lucro Líq.', 'Status']],
           body: dados.titulos.map(t => {
-            const baseEsp = calcBaseEspelhoTitulo(t, taxaMin);
-            const imposto = baseEsp * rate;
+            const imposto = Number(t.fiscalImposto ?? 0);
             const spreadBruto = Number(t.spreadBruto ?? 0);
             return [
               t.numero, t.tipo,
@@ -483,11 +479,11 @@ export default function RelatoriosPage() {
           {/* Resumo geral */}
           <div className={`grid grid-cols-2 md:grid-cols-3 ${espelho ? 'lg:grid-cols-5' : 'lg:grid-cols-6'} gap-4`}>
             {(() => {
-              const rate = Number(dados.config?.aliquotaImposto ?? 38.63) / 100;
               const tp = dados.totaisPeriodo;
+              const fp = dados.fiscalPeriodo ?? ZERO;
               const spreadBruto = Number(tp._sum?.spreadBruto ?? 0);
-              const baseEsp = espelho ? calcBaseEspelhoTotal(dados.titulos, taxaMinima) : 0;
-              const imposto = espelho ? baseEsp * rate : spreadBruto * rate;
+              const baseEsp = fp.baseEspelho;
+              const imposto = fp.imposto;
               const spreadLiquido = espelho ? baseEsp - imposto : spreadBruto - imposto;
               const cards = espelho ? [
                 { label: 'Total de Títulos', value: String(tp._count?.id ?? 0), cor: 'text-gray-800' },
@@ -521,11 +517,12 @@ export default function RelatoriosPage() {
               </h3>
               <div className="space-y-3">
                 {(() => {
-                  const rate = Number(dados.config?.aliquotaImposto ?? 38.63) / 100;
+                  const rate = Number(dados.config?.aliquotaImposto ?? ALIQUOTA_PADRAO) / 100;
                   const tp = dados.totaisPeriodo;
+                  const fp = dados.fiscalPeriodo ?? ZERO;
                   const spreadBruto = Number(tp._sum?.spreadBruto ?? 0);
-                  const baseEspelho = espelho ? calcBaseEspelhoTotal(dados.titulos, taxaMinima) : 0;
-                  const imposto = espelho ? baseEspelho * rate : spreadBruto * rate;
+                  const baseEspelho = fp.baseEspelho;
+                  const imposto = fp.imposto;
                   const spreadLiquido = espelho ? baseEspelho - imposto : spreadBruto - imposto;
                   const aliqLabel = `(${(rate * 100).toFixed(2)}%)`;
                   const totalProrrg = Number(dados.totalProrrogacoes ?? 0);
@@ -610,12 +607,12 @@ export default function RelatoriosPage() {
                         <td className="px-3 py-2.5 text-gray-600">{format(new Date(t.dataVencimento), 'dd/MM/yyyy')}</td>
                         <td className="px-3 py-2.5 text-blue-600 font-semibold">{formatarMoeda(Number(t.valor))}</td>
                         <td className={`px-3 py-2.5 ${espelho ? 'text-purple-600' : 'text-amber-600'}`}>
-                          {espelho ? formatarMoeda(calcBaseEspelhoTitulo(t, taxaMinima)) : formatarMoeda(Number(t.encargo))}
+                          {espelho ? formatarMoeda(Number(t.fiscalBaseEspelho ?? 0)) : formatarMoeda(Number(t.encargo))}
                         </td>
                         <td className="px-3 py-2.5 text-green-600 font-semibold">
                           {espelho
-                            ? formatarMoeda(calcBaseEspelhoTitulo(t, taxaMinima) * (1 - Number(dados.config?.aliquotaImposto ?? 38.63) / 100))
-                            : formatarMoeda(Number(t.spreadLiquido ?? 0))
+                            ? formatarMoeda(Number(t.fiscalBaseEspelho ?? 0) - Number(t.fiscalImposto ?? 0))
+                            : formatarMoeda(Number(t.fiscalSpreadLiquido ?? 0))
                           }
                         </td>
                         <td className="px-3 py-2.5">
@@ -664,11 +661,12 @@ export default function RelatoriosPage() {
                                     sacadoNome={t.sacadoNome}
                                     sacadoCpfCnpj={t.sacadoCpfCnpj}
                                     clienteNome={t.cliente?.nome}
+                                    clienteCpfCnpj={t.cliente?.cpfCnpj}
                                     onSuccess={carregar}
                                   />
                                   <PagamentoParcialBtn
                                     tituloId={t.id}
-                                    valorAtual={Number(t.valor)}
+                                    valorAtual={Number(t.saldo ?? t.valor)}
                                     onSuccess={carregar}
                                   />
                                 </>

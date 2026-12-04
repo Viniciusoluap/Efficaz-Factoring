@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/prisma';
-import { formatarMoeda, calcularDataD2 } from '@/lib/calculos';
+import { formatarMoeda, impostoDoTitulo } from '@/lib/calculos';
 import { TituloStatus } from '@prisma/client';
-import { format, startOfMonth, endOfMonth, differenceInDays } from 'date-fns';
+import { format, startOfMonth, endOfMonth } from 'date-fns';
 import {
   DollarSign, FileText, AlertTriangle, Clock,
   TrendingUp, Percent, Users, Building2,
@@ -36,7 +36,7 @@ async function getDashboardData() {
     }),
     prisma.titulo.aggregate({
       _sum: { valorLiquidoCliente: true },
-      where: { operacao: { status: 'PAGA' } },
+      where: { operacao: { status: 'PAGA' }, status: { not: TituloStatus.CANCELADO } },
     }),
     prisma.titulo.count({
       where: {
@@ -50,10 +50,10 @@ async function getDashboardData() {
     prisma.titulo.count({ where: { status: TituloStatus.VENCIDO } }),
     prisma.titulo.aggregate({
       _sum: { spreadBruto: true },
-      where: { criadoEm: { gte: inicioMes, lte: fimMes } },
+      where: { criadoEm: { gte: inicioMes, lte: fimMes }, status: { not: TituloStatus.CANCELADO } },
     }),
     prisma.titulo.findMany({
-      where: { criadoEm: { gte: inicioMes, lte: fimMes } },
+      where: { criadoEm: { gte: inicioMes, lte: fimMes }, status: { not: TituloStatus.CANCELADO } },
       select: { valor: true, dataEmissao: true, dataVencimento: true, spreadBruto: true },
     }),
     prisma.cliente.count({ where: { ativo: true } }),
@@ -71,20 +71,10 @@ async function getDashboardData() {
 
   let dashConfig: any = null;
   try {
-    const cfgRows = await prisma.$queryRaw<any[]>`SELECT * FROM configuracoes WHERE id = 'default'`;
+    const cfgRows = await prisma.$queryRaw<any[]>`SELECT "taxaMinimaFiscal", "aliquotaImposto" FROM configuracoes WHERE id = 'default'`;
     dashConfig = cfgRows[0] ?? null;
   } catch {}
-  const dashTaxaMin = Number(dashConfig?.taxaMinimaFiscal ?? 0.5);
-  const dashAliquota = Number(dashConfig?.aliquotaImposto ?? 38.63);
-  const impostoMes = (titulosMes as any[]).reduce((sum, t) => {
-    try {
-      const d2 = calcularDataD2(new Date(t.dataVencimento));
-      const prazo = differenceInDays(d2, new Date(t.dataEmissao));
-      const baseEsp = Math.max(0, ((Number(t.valor) * (dashTaxaMin / 100)) / 30) * prazo);
-      const impostoCalc = baseEsp * dashAliquota / 100;
-      return sum + Math.min(impostoCalc, Math.max(0, Number(t.spreadBruto)));
-    } catch { return sum; }
-  }, 0);
+  const impostoMes = (titulosMes as any[]).reduce((sum, t) => sum + impostoDoTitulo(t, dashConfig).imposto, 0);
 
   return {
     totalTitulos,

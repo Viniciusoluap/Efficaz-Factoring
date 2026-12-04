@@ -27,6 +27,7 @@ type DadosTitulo = {
   spreadLiquido: number;
   impostoProvisao: number;
   clienteNome?: string;
+  clienteCpfCnpj?: string;
   clienteEmail?: string;
   clienteTelefone?: string;
   clienteEndereco?: string;

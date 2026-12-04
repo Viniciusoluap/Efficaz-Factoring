@@ -3,9 +3,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CalendarDays, X, Loader2, Download } from 'lucide-react';
-import { calcularDataD2 } from '@/lib/calculos';
-import { differenceInDays, format, addDays } from 'date-fns';
-import { formatarMoeda } from '@/lib/calculos';
+import { calcularProrrogacao, formatarMoeda } from '@/lib/calculos';
+import { format, addDays } from 'date-fns';
 
 type Props = {
   tituloId: string;
@@ -21,18 +20,11 @@ type Props = {
   sacadoNome: string;
   sacadoCpfCnpj: string;
   clienteNome?: string;
+  clienteCpfCnpj?: string;
   clienteRepresentanteNome?: string;
   clienteRepresentanteCpf?: string;
   onSuccess?: () => void;
 };
-
-function calcEncargo(valor: number, taxa: number, dataVencAnterior: Date, dataVencNova: Date): number {
-  const dataD2 = calcularDataD2(dataVencNova);
-  const prazo = differenceInDays(dataD2, dataVencAnterior);
-  let encargo = ((valor * (taxa / 100)) / 30) * prazo;
-  if (encargo < 50) encargo = 50;
-  return Math.round(encargo * 100) / 100;
-}
 
 export default function ProrrogarBtn(props: Props) {
   const router = useRouter();
@@ -50,26 +42,19 @@ export default function ProrrogarBtn(props: Props) {
   const taxaFornecedorNum = parseFloat(taxaFornecedor) || 0;
   const taxaEmpresaNum = Math.max(0, taxaNum - taxaFornecedorNum);
 
-  const encargoPrev = novaData && taxa
-    ? calcEncargo(
-        props.valor,
-        taxaNum,
-        new Date(props.dataVencimentoISO + 'T00:00:00'),
-        new Date(novaData + 'T00:00:00'),
-      )
+  // Prévia com a mesma regra do servidor: só a extensão é cobrada; fornecedor sem D+2
+  const prev = novaData && taxa && novaData > props.dataVencimentoISO
+    ? calcularProrrogacao({
+        valor: props.valor,
+        taxaCliente: taxaNum,
+        taxaFornecedor: taxaFornecedorNum > 0 ? taxaFornecedorNum : props.taxaFornecedorAtual,
+        vencimentoAnterior: new Date(props.dataVencimentoISO + 'T12:00:00Z'),
+        novoVencimento: new Date(novaData + 'T12:00:00Z'),
+      })
     : null;
-
-  const custoCedentePrev = encargoPrev !== null && novaData
-    ? (() => {
-        const d2 = calcularDataD2(new Date(novaData + 'T00:00:00'));
-        const prazo = differenceInDays(d2, new Date(props.dataVencimentoISO + 'T00:00:00'));
-        return Math.round(((props.valor * (taxaFornecedorNum / 100)) / 30) * prazo * 100) / 100;
-      })()
-    : null;
-
-  const spreadPrev = encargoPrev !== null && custoCedentePrev !== null
-    ? Math.round((encargoPrev - custoCedentePrev) * 100) / 100
-    : null;
+  const encargoPrev = prev ? prev.encargo : null;
+  const custoCedentePrev = prev ? prev.custo : null;
+  const spreadPrev = prev ? prev.spread : null;
 
   const handleConfirmar = async () => {
     if (!novaData || !taxa) { setErro('Preencha todos os campos.'); return; }
@@ -107,6 +92,7 @@ export default function ProrrogarBtn(props: Props) {
       taxaCliente: parseFloat(taxa),
       encargoProrrogacao: resultado!.encargoProrrogacao,
       clienteNome: props.clienteNome,
+      clienteCpfCnpj: props.clienteCpfCnpj,
       clienteRepresentanteNome: props.clienteRepresentanteNome,
       clienteRepresentanteCpf: props.clienteRepresentanteCpf,
     }, cfg ?? undefined);
