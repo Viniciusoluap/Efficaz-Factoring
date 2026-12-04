@@ -1,0 +1,10 @@
+# Mesmo serviço do Dockerfile, mas construído a partir da raiz do repositório
+# (usado pelo railway.json da raiz, quando o Railway não tem "Root Directory" configurado).
+FROM node:22-slim
+WORKDIR /app
+ENV NODE_ENV=production
+COPY menina-whatsapp/package.json menina-whatsapp/package-lock.json ./
+RUN npm ci --omit=dev
+COPY menina-whatsapp/src ./src
+ENV AUTH_DIR=/data/auth
+CMD ["node", "src/index.js"]

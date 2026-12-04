@@ -11,9 +11,10 @@ sistema (`POST /api/menina/whatsapp`), e a resposta da Menina volta para o Whats
 
 1. **Gere o token** no sistema, em Configurações › Menina › WhatsApp › *Gerar token*. Copie o token; ele não aparece de novo.
 2. No Railway, crie um projeto em **New Project › Deploy from GitHub repo** e escolha `Efficaz-Factoring`.
-3. No serviço criado, abra **Settings**:
-   - **Root Directory**: `menina-whatsapp`
-   - O build usa o `Dockerfile` desta pasta, já indicado no `railway.json`.
+3. Não precisa mexer em Settings: o `railway.json` da raiz do repositório já manda o Railway construir só a
+   ponte (`menina-whatsapp/Dockerfile.raiz`) e só refazer o deploy quando esta pasta mudar.
+   Se preferir, também funciona com **Root Directory** = `menina-whatsapp` (aí vale o `railway.json` desta pasta).
+   **Não** cadastre as variáveis "sugeridas" pelo Railway (DATABASE_URL, NEXTAUTH…): são do site, não da ponte.
 4. Em **Variables**, cadastre:
    | Variável | Valor |
    |---|---|
