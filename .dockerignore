@@ -1,0 +1,6 @@
+node_modules
+.next
+menina-whatsapp/node_modules
+menina-whatsapp/auth
+.env
+.env.*

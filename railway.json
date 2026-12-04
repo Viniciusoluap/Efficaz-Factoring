@@ -1,0 +1,14 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "menina-whatsapp/Dockerfile.raiz",
+    "watchPatterns": ["menina-whatsapp/**", "railway.json"]
+  },
+  "deploy": {
+    "numReplicas": 1,
+    "restartPolicyType": "ALWAYS",
+    "healthcheckPath": "/",
+    "healthcheckTimeout": 60
+  }
+}
