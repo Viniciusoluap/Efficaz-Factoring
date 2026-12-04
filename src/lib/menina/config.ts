@@ -39,6 +39,9 @@ export function configPublica(c: Awaited<ReturnType<typeof lerConfig>>) {
     whatsappNumero: c.whatsappNumero ?? null,
     whatsappQr: c.whatsappQr ?? null,
     whatsappAtualizadoEm: c.whatsappAtualizadoEm,
+    // A ponte manda status a cada 20 s; sem notícia há 90 s = serviço do Railway fora do ar
+    ponteOnline: !!c.whatsappAtualizadoEm && Date.now() - new Date(c.whatsappAtualizadoEm).getTime() < 90_000,
+    whatsappGrupos: Array.isArray(c.whatsappGrupos) ? (c.whatsappGrupos as { jid: string; nome: string }[]) : [],
     textoExterno: c.textoExterno ?? TEXTO_EXTERNO_PADRAO,
     lembreteHorarios: c.lembreteHorarios,
     lembreteDias: c.lembreteDias,

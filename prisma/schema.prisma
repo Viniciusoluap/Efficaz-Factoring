@@ -319,6 +319,7 @@ model MeninaConfig {
   whatsappStatus       String?
   whatsappNumero       String?
   whatsappQr           String?  @db.Text
+  whatsappGrupos       Json?    // grupos do número conectado [{ jid, nome }], informados pela ponte
   whatsappAtualizadoEm DateTime?
   textoExterno         String?  @db.Text
   lembreteHorarios     String   @default("08:00,14:00")
@@ -445,4 +446,16 @@ model MeninaAviso {
   criadoEm DateTime @default(now())
 
   @@map("menina_avisos")
+}
+
+// Comandos para a ponte do WhatsApp (entregues no próximo status: desconectar, enviar mensagem…)
+model MeninaComando {
+  id         String    @id @default(cuid())
+  tipo       String    // desconectar | enviar | atualizar_grupos
+  dados      Json?
+  entregueEm DateTime?
+  criadoEm   DateTime  @default(now())
+
+  @@index([entregueEm])
+  @@map("menina_comandos")
 }

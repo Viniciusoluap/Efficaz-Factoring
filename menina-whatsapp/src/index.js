@@ -1,0 +1,167 @@
+// Serviço "menina-whatsapp": mantém a sessão do WhatsApp Web (Baileys) ligada e repassa as mensagens
+// para a Menina no sistema Efficaz. Roda no Railway (precisa ficar ligado o tempo todo).
+import http from 'node:http';
+import fs from 'node:fs';
+import makeWASocket, { DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion, isJidGroup, Browsers } from 'baileys';
+import pino from 'pino';
+import QRCode from 'qrcode';
+import { enviarStatus, enviarMensagem } from './ponte.js';
+import { conteudo, tipoDe, textoDe, meusIds, chamouAMenina, telefoneDoRemetente } from './mensagens.js';
+
+const AUTH_DIR = process.env.AUTH_DIR || './auth';
+const PORT = Number(process.env.PORT || 8080);
+const log = pino({ level: process.env.LOG_LEVEL || 'warn' });
+
+let sock = null;
+let estado = { status: 'iniciando', numero: null, qr: null };
+let grupos = [];
+let encerrando = false;
+
+// ─── Status e comandos (a cada 20 s e a cada mudança) ───────────────────────
+async function reportar() {
+  try {
+    const r = await enviarStatus({ ...estado, grupos });
+    for (const c of r?.comandos ?? []) await executarComando(c);
+  } catch (e) {
+    console.warn('[status]', e.message);
+  }
+}
+setInterval(reportar, 20_000);
+
+async function executarComando(c) {
+  try {
+    if (c.tipo === 'desconectar') {
+      console.log('[comando] desconectar');
+      await sock?.logout().catch(() => {});
+      fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+      estado = { status: 'desconectado', numero: null, qr: null };
+      setTimeout(conectar, 2000);
+    } else if (c.tipo === 'enviar' && estado.status === 'conectado') {
+      const para = String(c.dados?.para ?? '');
+      const jid = para.includes('@') ? para : `${para.replace(/\D/g, '')}@s.whatsapp.net`;
+      await sock.sendMessage(jid, { text: String(c.dados?.texto ?? '') });
+    } else if (c.tipo === 'atualizar_grupos') {
+      await atualizarGrupos();
+    }
+  } catch (e) {
+    console.warn('[comando]', c.tipo, e.message);
+  }
+}
+
+async function atualizarGrupos() {
+  try {
+    const todos = await sock.groupFetchAllParticipating();
+    grupos = Object.values(todos).map(g => ({ jid: g.id, nome: g.subject || g.id })).sort((a, b) => a.nome.localeCompare(b.nome));
+  } catch (e) {
+    console.warn('[grupos]', e.message);
+  }
+}
+
+// ─── Mensagens: uma fila por conversa, para responder na ordem ──────────────
+const filas = new Map();
+function enfileirar(chave, tarefa) {
+  const anterior = filas.get(chave) ?? Promise.resolve();
+  const proxima = anterior.then(tarefa).catch(e => console.warn('[mensagem]', e.message));
+  filas.set(chave, proxima);
+  proxima.finally(() => { if (filas.get(chave) === proxima) filas.delete(chave); });
+}
+
+async function tratar(msg) {
+  const jid = msg.key.remoteJid;
+  if (!jid || msg.key.fromMe || jid === 'status@broadcast' || jid.endsWith('@newsletter') || jid.endsWith('@broadcast')) return;
+  // Não responde ao acumulado de quando estava desligada (mais de 5 min atrás)
+  const quando = Number(msg.messageTimestamp || 0) * 1000;
+  if (quando && Date.now() - quando > 5 * 60_000) return;
+
+  const m = conteudo(msg);
+  const tipo = tipoDe(m);
+  if (!tipo) return; // reação, aviso do sistema etc.
+
+  const grupo = !!isJidGroup(jid);
+  const { mencionou, respondeu } = chamouAMenina(m, meusIds(sock));
+  const corpo = {
+    mensagemId: msg.key.id,
+    chatJid: jid,
+    grupo,
+    grupoNome: grupo ? grupos.find(g => g.jid === jid)?.nome ?? null : null,
+    remetente: await telefoneDoRemetente(sock, msg),
+    remetenteJid: grupo ? msg.key.participant : jid,
+    remetenteNome: msg.pushName || null,
+    tipo,
+    texto: textoDe(m),
+    mencionouMenina: mencionou,
+    respondeuMenina: respondeu,
+  };
+
+  enfileirar(jid, async () => {
+    let digitando = false;
+    const timer = setTimeout(() => { digitando = true; sock.sendPresenceUpdate('composing', jid).catch(() => {}); }, 1500);
+    try {
+      const r = await enviarMensagem(corpo);
+      if (r?.responder && r.texto) {
+        await sock.sendMessage(jid, { text: r.texto }, grupo ? { quoted: msg } : undefined);
+      }
+      for (const extra of r?.enviar ?? []) await executarComando({ tipo: 'enviar', dados: extra });
+    } finally {
+      clearTimeout(timer);
+      if (digitando) sock.sendPresenceUpdate('paused', jid).catch(() => {});
+    }
+  });
+}
+
+// ─── Conexão ─────────────────────────────────────────────────────────────────
+async function conectar() {
+  if (encerrando) return;
+  fs.mkdirSync(AUTH_DIR, { recursive: true });
+  const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+  sock = makeWASocket({
+    auth: state,
+    version,
+    logger: log,
+    browser: Browsers.ubuntu('Menina Efficaz'),
+    markOnlineOnConnect: false,
+    syncFullHistory: false,
+  });
+  sock.ev.on('creds.update', saveCreds);
+
+  sock.ev.on('connection.update', async u => {
+    if (u.qr) {
+      estado = { status: 'qr', numero: null, qr: await QRCode.toDataURL(u.qr, { margin: 1, width: 300 }) };
+      console.log('[conexão] QR novo — escaneie no painel Configurações › Menina');
+      reportar();
+    }
+    if (u.connection === 'open') {
+      const numero = sock.user?.id ? `+${sock.user.id.split(':')[0].split('@')[0]}` : null;
+      estado = { status: 'conectado', numero, qr: null };
+      console.log('[conexão] conectado', numero);
+      await atualizarGrupos();
+      reportar();
+    }
+    if (u.connection === 'close') {
+      const codigo = u.lastDisconnect?.error?.output?.statusCode;
+      const saiu = codigo === DisconnectReason.loggedOut;
+      console.log('[conexão] fechada', codigo, saiu ? '(sessão encerrada no celular)' : '');
+      estado = { status: 'desconectado', numero: null, qr: null };
+      reportar();
+      if (saiu) fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+      setTimeout(conectar, saiu ? 2000 : 5000);
+    }
+  });
+
+  sock.ev.on('messages.upsert', ({ messages, type }) => {
+    if (type !== 'notify') return;
+    for (const msg of messages) tratar(msg).catch(e => console.warn('[mensagem]', e.message));
+  });
+
+  sock.ev.on('groups.update', () => atualizarGrupos());
+}
+
+// Saúde para o Railway
+http.createServer((req, res) => {
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ ok: true, status: estado.status }));
+}).listen(PORT, () => console.log(`menina-whatsapp ouvindo na porta ${PORT}`));
+
+process.on('SIGTERM', () => { encerrando = true; sock?.end?.(undefined); process.exit(0); });
+conectar().catch(e => { console.error(e); process.exit(1); });
