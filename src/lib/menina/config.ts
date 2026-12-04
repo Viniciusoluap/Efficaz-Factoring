@@ -38,6 +38,8 @@ export function configPublica(c: Awaited<ReturnType<typeof lerConfig>>) {
     whatsappStatus: c.whatsappStatus ?? 'desconectado',
     whatsappNumero: c.whatsappNumero ?? null,
     whatsappQr: c.whatsappQr ?? null,
+    whatsappCodigo: c.whatsappCodigo ?? null,
+    whatsappCodigoErro: c.whatsappCodigoErro ?? null,
     whatsappAtualizadoEm: c.whatsappAtualizadoEm,
     // A ponte manda status a cada 20 s; sem notícia há 90 s = serviço do Railway fora do ar
     ponteOnline: !!c.whatsappAtualizadoEm && Date.now() - new Date(c.whatsappAtualizadoEm).getTime() < 90_000,

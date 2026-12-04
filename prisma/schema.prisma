@@ -326,6 +326,8 @@ model MeninaConfig {
   whatsappStatus       String?
   whatsappNumero       String?
   whatsappQr           String?  @db.Text
+  whatsappCodigo       String?  // código de pareamento (conectar sem QR), informado pela ponte
+  whatsappCodigoErro   String?
   whatsappGrupos       Json?    // grupos do número conectado [{ jid, nome }], informados pela ponte
   whatsappAtualizadoEm DateTime?
   textoExterno         String?  @db.Text

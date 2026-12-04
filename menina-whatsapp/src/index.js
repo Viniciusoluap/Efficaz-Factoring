@@ -13,7 +13,8 @@ const PORT = Number(process.env.PORT || 8080);
 const log = pino({ level: process.env.LOG_LEVEL || 'warn' });
 
 let sock = null;
-let estado = { status: 'iniciando', numero: null, qr: null };
+let estado = { status: 'iniciando', numero: null, qr: null, codigo: null, erroCodigo: null };
+let geracao = 0; // cada conexão nova invalida os eventos da anterior
 let grupos = [];
 let encerrando = false;
 
@@ -27,6 +28,8 @@ async function reportar() {
   }
 }
 setInterval(reportar, 20_000);
+// Enquanto não conecta, conversa com o sistema mais rápido (QR novo e pedidos do painel chegam em segundos)
+setInterval(() => { if (estado.status !== 'conectado') reportar(); }, 4_000);
 
 // Lembretes: a cada 5 min o sistema diz se há algo a avisar (horários configurados no painel)
 async function lembretes() {
@@ -48,9 +51,27 @@ async function executarComando(c) {
     if (c.tipo === 'desconectar') {
       console.log('[comando] desconectar');
       await sock?.logout().catch(() => {});
-      fs.rmSync(AUTH_DIR, { recursive: true, force: true });
-      estado = { status: 'desconectado', numero: null, qr: null };
-      setTimeout(conectar, 2000);
+      await reiniciar(true);
+    } else if (c.tipo === 'novo_qr') {
+      if (estado.status === 'conectado') return;
+      console.log('[comando] novo QR');
+      await reiniciar(true);
+    } else if (c.tipo === 'codigo_pareamento') {
+      if (estado.status === 'conectado') return;
+      const numero = String(c.dados?.numero ?? '').replace(/\D/g, '');
+      if (numero.length < 12) { estado = { ...estado, codigo: null, erroCodigo: 'Número inválido (use DDI + DDD + número).' }; reportar(); return; }
+      if (!sock || sock.authState?.creds?.registered) await reiniciar(true);
+      // Espera o socket ficar pronto para parear (o mesmo momento em que o QR aparece)
+      for (let i = 0; i < 30 && estado.status !== 'qr'; i++) await new Promise(ok => setTimeout(ok, 500));
+      try {
+        const cod = await sock.requestPairingCode(numero);
+        const formatado = String(cod).replace(/(.{4})(?=.)/, '$1-');
+        console.log('[comando] código de pareamento gerado');
+        estado = { ...estado, codigo: formatado, erroCodigo: null };
+      } catch (e) {
+        estado = { ...estado, codigo: null, erroCodigo: `Não consegui gerar o código (${e.message}). Gere um novo QR e tente de novo.` };
+      }
+      reportar();
     } else if (c.tipo === 'enviar' && estado.status === 'conectado') {
       const para = String(c.dados?.para ?? '');
       const jid = para.includes('@') ? para : `${para.replace(/\D/g, '')}@s.whatsapp.net`;
@@ -142,8 +163,19 @@ async function tratar(msg) {
 }
 
 // ─── Conexão ─────────────────────────────────────────────────────────────────
+/** Fecha a conexão atual e abre outra (QR novo). limpar=true apaga a sessão (só quando não está conectado) */
+async function reiniciar(limpar) {
+  geracao++;
+  try { sock?.end?.(undefined); } catch {}
+  if (limpar) fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+  estado = { status: 'iniciando', numero: null, qr: null, codigo: null, erroCodigo: null };
+  reportar();
+  await conectar();
+}
+
 async function conectar() {
   if (encerrando) return;
+  const minha = ++geracao;
   fs.mkdirSync(AUTH_DIR, { recursive: true });
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
@@ -158,14 +190,16 @@ async function conectar() {
   sock.ev.on('creds.update', saveCreds);
 
   sock.ev.on('connection.update', async u => {
+    if (minha !== geracao) return; // evento de uma conexão antiga
     if (u.qr) {
-      estado = { status: 'qr', numero: null, qr: await QRCode.toDataURL(u.qr, { margin: 1, width: 300 }) };
+      // Mantém o código de pareamento (se pedido) enquanto o QR gira
+      estado = { ...estado, status: 'qr', numero: null, qr: await QRCode.toDataURL(u.qr, { margin: 2, width: 420, errorCorrectionLevel: 'L' }) };
       console.log('[conexão] QR novo — escaneie no painel Configurações › Menina');
       reportar();
     }
     if (u.connection === 'open') {
       const numero = sock.user?.id ? `+${sock.user.id.split(':')[0].split('@')[0]}` : null;
-      estado = { status: 'conectado', numero, qr: null };
+      estado = { status: 'conectado', numero, qr: null, codigo: null, erroCodigo: null };
       console.log('[conexão] conectado', numero);
       await atualizarGrupos();
       reportar();
@@ -174,10 +208,10 @@ async function conectar() {
       const codigo = u.lastDisconnect?.error?.output?.statusCode;
       const saiu = codigo === DisconnectReason.loggedOut;
       console.log('[conexão] fechada', codigo, saiu ? '(sessão encerrada no celular)' : '');
-      estado = { status: 'desconectado', numero: null, qr: null };
+      estado = { status: 'desconectado', numero: null, qr: null, codigo: null, erroCodigo: null };
       reportar();
       if (saiu) fs.rmSync(AUTH_DIR, { recursive: true, force: true });
-      setTimeout(conectar, saiu ? 2000 : 5000);
+      setTimeout(() => { if (minha === geracao) conectar(); }, saiu ? 2000 : 5000);
     }
   });
 
