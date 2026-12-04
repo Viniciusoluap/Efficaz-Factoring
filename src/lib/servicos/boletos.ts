@@ -4,7 +4,7 @@
  */
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { formatarDataBR } from '@/lib/datas';
+import { formatarDataBR, hojeBR } from '@/lib/datas';
 import {
   lerConfigAsaas, emitirBoleto, consultarCobranca, atualizarCobranca, cancelarCobranca, STATUS_PAGO, ErroAsaas,
 } from '@/lib/asaas';
@@ -16,27 +16,79 @@ export async function boletoConfigurado(): Promise<boolean> {
   return !!(await lerConfigAsaas());
 }
 
-/** Emite no Asaas os boletos dos títulos (tipo BOLETO) que ainda não têm; reaproveita os já emitidos */
+/** Quem paga o boleto: na promissória o emitente (quem prometeu pagar); no boleto/duplicata o sacado */
+export function pagadorDoTitulo(t: { tipo: string; emitenteNome: string; emitenteCpfCnpj: string; sacadoNome: string; sacadoCpfCnpj: string }) {
+  return t.tipo === 'PROMISSORIA'
+    ? { nome: t.emitenteNome, documento: t.emitenteCpfCnpj }
+    : { nome: t.sacadoNome, documento: t.sacadoCpfCnpj };
+}
+
+export const TIPOS_COM_BOLETO = ['BOLETO', 'PROMISSORIA'] as const;
+
+export interface ResultadoBoleto {
+  id: string;
+  numero: string;
+  tipo: string;
+  pagador: string;
+  valor: number;
+  vencimento: string;
+  linhaDigitavel: string;
+  boletoUrl: string | null;
+  pix: string | null;
+  emitido: boolean;
+  jaExistia?: boolean;
+  erro?: string;
+}
+
+async function cnpjEmpresa(): Promise<string | null> {
+  try {
+    const rows = await prisma.$queryRaw<{ cnpj: string | null }[]>`SELECT cnpj FROM configuracoes WHERE id = 'default'`;
+    const d = (rows[0]?.cnpj ?? '').replace(/\D/g, '');
+    return d || null;
+  } catch { return null; }
+}
+
+/** Emite no Asaas os boletos dos títulos (boleto e promissória) que ainda não têm; reaproveita os já emitidos */
 export async function emitirBoletosLote(tituloIds: string[]) {
   const cfg = await lerConfigAsaas();
-  if (!cfg) return { configurado: false, titulos: [] as { id: string; linhaDigitavel: string; erro?: string }[] };
+  if (!cfg) return { configurado: false, titulos: [] as ResultadoBoleto[] };
   const titulos = await prisma.titulo.findMany({
-    where: { id: { in: tituloIds }, tipo: 'BOLETO' },
-    select: { id: true, numero: true, sacadoNome: true, sacadoCpfCnpj: true, valor: true, dataVencimento: true, status: true, boletoId: true, linhaDigitavel: true, boletoProvedor: true },
+    where: { id: { in: tituloIds }, tipo: { in: [...TIPOS_COM_BOLETO] } },
+    orderBy: [{ dataVencimento: 'asc' }, { numero: 'asc' }],
+    select: {
+      id: true, numero: true, tipo: true, emitenteNome: true, emitenteCpfCnpj: true, sacadoNome: true, sacadoCpfCnpj: true,
+      valor: true, dataVencimento: true, status: true, boletoId: true, linhaDigitavel: true, boletoProvedor: true, boletoUrl: true, boletoPix: true,
+    },
   });
-  const resultados: { id: string; linhaDigitavel: string; erro?: string }[] = [];
+  const empresa = await cnpjEmpresa();
+  const hoje = hojeBR();
+  const resultados: ResultadoBoleto[] = [];
   for (const t of titulos) {
-    if (t.boletoId && t.boletoProvedor === 'ASAAS' && t.linhaDigitavel) {
-      resultados.push({ id: t.id, linhaDigitavel: t.linhaDigitavel });
+    const pag = pagadorDoTitulo(t);
+    const base = {
+      id: t.id, numero: t.numero, tipo: t.tipo, pagador: pag.nome, valor: Number(t.valor),
+      vencimento: formatarDataBR(t.dataVencimento), linhaDigitavel: '', boletoUrl: null as string | null, pix: null as string | null,
+    };
+    if (t.boletoId && t.boletoProvedor === 'ASAAS') {
+      resultados.push({ ...base, linhaDigitavel: t.linhaDigitavel ?? '', boletoUrl: t.boletoUrl, pix: t.boletoPix, emitido: true, jaExistia: true });
       continue;
     }
     if (t.status === 'LIQUIDADO' || t.status === 'CANCELADO') {
-      resultados.push({ id: t.id, linhaDigitavel: '', erro: 'Título liquidado ou cancelado.' });
+      resultados.push({ ...base, emitido: false, erro: 'Título liquidado ou cancelado.' });
+      continue;
+    }
+    const doc = pag.documento.replace(/\D/g, '');
+    if (empresa && doc === empresa) {
+      resultados.push({ ...base, emitido: false, erro: `O pagador (${t.tipo === 'PROMISSORIA' ? 'emitente' : 'sacado'}) é a própria Efficaz. Corrija o título antes de emitir.` });
+      continue;
+    }
+    if (t.dataVencimento.toISOString().slice(0, 10) < hoje) {
+      resultados.push({ ...base, emitido: false, erro: 'Vencimento no passado: o Asaas não emite boleto vencido. Prorrogue o título antes.' });
       continue;
     }
     try {
       const b = await emitirBoleto(cfg, {
-        id: t.id, numero: t.numero, sacadoNome: t.sacadoNome, sacadoCpfCnpj: t.sacadoCpfCnpj,
+        id: t.id, numero: t.numero, pagadorNome: pag.nome, pagadorDocumento: pag.documento,
         valor: Number(t.valor), dataVencimento: t.dataVencimento,
       });
       await prisma.titulo.update({
@@ -46,10 +98,10 @@ export async function emitirBoletosLote(tituloIds: string[]) {
           boletoUrl: b.boletoUrl, boletoPix: b.pix, boletoEmitidoEm: new Date(),
         },
       });
-      resultados.push({ id: t.id, linhaDigitavel: b.linhaDigitavel });
+      resultados.push({ ...base, linhaDigitavel: b.linhaDigitavel, boletoUrl: b.boletoUrl, pix: b.pix, emitido: true });
     } catch (e) {
       console.error(`[asaas] erro ao emitir o boleto do título ${t.id}:`, msg(e));
-      resultados.push({ id: t.id, linhaDigitavel: '', erro: msg(e) });
+      resultados.push({ ...base, emitido: false, erro: msg(e) });
     }
   }
   return { configurado: true, titulos: resultados };

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { gerarContratoOperacaoPDF, gerarContratoFornecedorPDF, OperacaoPDF, TituloOperacaoPDF, TituloFornecedorPDF } from '@/lib/pdf';
 import { exportarTituloXLS } from '@/lib/xls';
 import { lerJson } from '@/lib/http';
+import GerarBoletosBtn from './GerarBoletosBtn';
 
 type TituloXLS = {
   numero: string;
@@ -38,9 +39,11 @@ type Props = {
   titulosXLS: TituloXLS[];
   operacaoId: string;
   isPaga?: boolean;
+  temBoletos?: boolean;
+  boletoConfigurado?: boolean;
 };
 
-export default function OperacaoAcoes({ operacao, titulosPDF, titulosFornecedor, titulosXLS, operacaoId, isPaga }: Props) {
+export default function OperacaoAcoes({ operacao, titulosPDF, titulosFornecedor, titulosXLS, operacaoId, isPaga, temBoletos, boletoConfigurado }: Props) {
   const router = useRouter();
   const [loadingPdf, setLoadingPdf] = useState(false);
   const [loadingPdfForn, setLoadingPdfForn] = useState(false);
@@ -97,6 +100,10 @@ export default function OperacaoAcoes({ operacao, titulosPDF, titulosFornecedor,
 
   return (
     <div className="flex items-center gap-2 flex-wrap">
+      {temBoletos && (
+        <GerarBoletosBtn operacaoId={operacaoId} operacaoNumero={operacao.numero} configurado={!!boletoConfigurado} />
+      )}
+
       <button
         onClick={handlePdf}
         disabled={loadingPdf}
