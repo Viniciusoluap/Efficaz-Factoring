@@ -131,7 +131,7 @@ export default function MeninaChat() {
               </div>
               <div>
                 <p className="text-sm font-semibold text-gray-800 leading-tight">Menina</p>
-                <p className="text-[11px] text-gray-400 leading-tight">Assistente da Efficaz · consultas e simulações</p>
+                <p className="text-[11px] text-gray-400 leading-tight">Assistente da Efficaz · consultas, simulações e ações com SIM</p>
               </div>
             </div>
             <div className="flex items-center gap-1">

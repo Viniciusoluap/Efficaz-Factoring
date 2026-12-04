@@ -459,3 +459,17 @@ model MeninaComando {
   @@index([entregueEm])
   @@map("menina_comandos")
 }
+
+// Lembretes pontuais pedidos à Menina ("me lembra amanhã às 9h de ligar para o Fulano")
+model MeninaLembrete {
+  id        String    @id @default(cuid())
+  quando    DateTime
+  texto     String    @db.Text
+  destinos  String    // telefones E.164 separados por vírgula
+  criadoPor String
+  enviadoEm DateTime?
+  criadoEm  DateTime  @default(now())
+
+  @@index([enviadoEm, quando])
+  @@map("menina_lembretes")
+}

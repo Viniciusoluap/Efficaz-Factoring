@@ -35,3 +35,8 @@ export function enviarStatus(status) {
 export function enviarMensagem(mensagem) {
   return chamar('/api/menina/whatsapp', mensagem);
 }
+
+/** Rotina de lembretes (vencimentos, vencidos e lembretes pontuais); devolve o que enviar */
+export function pedirLembretes() {
+  return chamar('/api/menina/lembretes', {}, 70_000);
+}

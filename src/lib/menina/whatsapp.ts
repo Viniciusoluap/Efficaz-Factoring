@@ -4,7 +4,6 @@
  * - Contatos externos: só a apresentação da empresa, sem IA e sem nenhum dado do sistema.
  * - Grupos acompanhados: a Menina lê tudo (contexto), mas só responde quando chamada por admin/operador.
  */
-import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { hojeBR } from '@/lib/datas';
 import { lerConfig, variantesTelefone, TEXTO_EXTERNO_PADRAO } from './config';
@@ -36,6 +35,7 @@ export interface RespostaPonte {
 }
 
 const NADA: RespostaPonte = { responder: false };
+export const chaveContato = (telefone: string) => `wa:${telefone}`;
 const JANELA_EXTERNO_MS = 12 * 60 * 60 * 1000;
 export const TEXTO_ATENDENTE = 'Obrigada pela mensagem! Um atendente da nossa equipe vai entrar em contato com você em breve. 😊';
 
@@ -49,13 +49,8 @@ export function paraWhatsApp(texto: string): string {
 
 /** Registra a mensagem uma única vez (a ponte pode reenviar em caso de falha de rede) */
 async function primeiraVez(mensagemId: string): Promise<boolean> {
-  try {
-    await prisma.meninaAviso.create({ data: { chave: `msg:${mensagemId}` } });
-    return true;
-  } catch (e) {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return false;
-    throw e;
-  }
+  const r = await prisma.meninaAviso.createMany({ data: [{ chave: `msg:${mensagemId}` }], skipDuplicates: true });
+  return r.count === 1;
 }
 
 async function acharContato(telefone: string | null | undefined) {
@@ -136,7 +131,8 @@ export async function receberMensagem(m: MensagemWhatsApp): Promise<RespostaPont
   // ─── Conversa individual com admin/operador ───
   if (contato) {
     if (avisoAudio) return { responder: true, texto: avisoAudio };
-    return atenderInterno(m, contato, `wa:${m.chatJid}`, texto, imagem);
+    // Conversa individual da equipe é chaveada pelo telefone (o WhatsApp pode trocar o id do chat por LID)
+    return atenderInterno(m, contato, chaveContato(contato.telefone), texto, imagem);
   }
 
   // ─── Contato externo: apresentação da empresa, sem IA e sem dados do sistema ───
@@ -201,14 +197,14 @@ async function atenderExterno(m: MensagemWhatsApp, nome: string, texto: string, 
     const chaveAviso = `externo:${m.chatJid}:${hojeBR()}`;
     const admin = await prisma.meninaContato.findFirst({ where: { papel: 'ADMIN', ativo: true } });
     if (admin) {
-      try {
-        await prisma.meninaAviso.create({ data: { chave: chaveAviso } });
+      const nova = await prisma.meninaAviso.createMany({ data: [{ chave: chaveAviso }], skipDuplicates: true });
+      if (nova.count) {
         const fone = m.remetente ?? m.remetenteJid ?? m.chatJid;
         enviar.push({
           para: admin.telefone,
           texto: `📩 Contato externo pedindo atendimento no WhatsApp da Menina:\n*${nome}* (${fone})\n"${(texto || '').slice(0, 300)}"`,
         });
-      } catch {}
+      }
     }
   }
   if (!resposta) return NADA; // já respondeu as duas vezes na janela: não insiste

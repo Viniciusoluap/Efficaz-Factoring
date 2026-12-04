@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import makeWASocket, { DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion, isJidGroup, Browsers, downloadMediaMessage } from 'baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
-import { enviarStatus, enviarMensagem } from './ponte.js';
+import { enviarStatus, enviarMensagem, pedirLembretes } from './ponte.js';
 import { conteudo, tipoDe, textoDe, meusIds, chamouAMenina, telefoneDoRemetente } from './mensagens.js';
 
 const AUTH_DIR = process.env.AUTH_DIR || './auth';
@@ -27,6 +27,21 @@ async function reportar() {
   }
 }
 setInterval(reportar, 20_000);
+
+// Lembretes: a cada 5 min o sistema diz se há algo a avisar (horários configurados no painel)
+async function lembretes() {
+  if (estado.status !== 'conectado') return;
+  try {
+    const r = await pedirLembretes();
+    for (const e of r?.enviar ?? []) {
+      await executarComando({ tipo: 'enviar', dados: e });
+      await new Promise(ok => setTimeout(ok, 1500)); // sem rajadas
+    }
+  } catch (e) {
+    console.warn('[lembretes]', e.message);
+  }
+}
+setInterval(lembretes, 5 * 60_000);
 
 async function executarComando(c) {
   try {
