@@ -8,6 +8,7 @@ import OperacaoAcoes from '@/components/sistema/OperacaoAcoes';
 import TitulosSelecionaveis, { TituloTabela } from '@/components/sistema/TitulosSelecionaveis';
 import DocumentosOperacao from '@/components/sistema/DocumentosOperacao';
 import { formatarDataBR, formatarDataHoraBR } from '@/lib/datas';
+import { montarDadosDocumentos } from '@/lib/servicos/documentos';
 
 
 export default async function OperacaoDetalhePage({ params }: { params: { id: string } }) {
@@ -52,35 +53,8 @@ export default async function OperacaoDetalhePage({ params }: { params: { id: st
     ? 'bg-green-100 text-green-700 border-green-200'
     : 'bg-amber-100 text-amber-700 border-amber-200';
 
-  // Serialise data for client components
-  const operacaoPDF = {
-    numero: operacao.numero,
-    taxaCliente: Number(operacao.taxaCliente),
-    taxaFornecedor: Number(operacao.taxaFornecedor),
-    clienteNome: operacao.cliente?.nome,
-    clienteCpfCnpj: operacao.cliente?.cpfCnpj,
-    clienteEmail: operacao.cliente?.email,
-    clienteTelefone: operacao.cliente?.telefone ?? undefined,
-    clienteEndereco: operacao.cliente?.endereco ?? undefined,
-    clienteRepresentanteNome: operacao.cliente?.representanteNome ?? undefined,
-    clienteRepresentanteCpf: operacao.cliente?.representanteCpf ?? undefined,
-    fornecedorNome: operacao.fornecedor?.nome,
-    fornecedorCpfCnpj: operacao.fornecedor?.cpfCnpj,
-    fornecedorEmail: operacao.fornecedor?.email,
-    fornecedorTelefone: operacao.fornecedor?.telefone ?? undefined,
-    criadoEm: formatarDataHoraBR(operacao.criadoEm),
-  };
-
-  const titulosFornecedor = operacao.titulos.map(t => ({
-    numero: t.numero,
-    tipo: t.tipo,
-    sacadoNome: t.sacadoNome,
-    sacadoCpfCnpj: t.sacadoCpfCnpj,
-    dataVencimento: formatarDataBR(t.dataVencimento),
-    prazo: t.prazo,
-    valor: Number(t.valor),
-    custoCedente: Number(t.custoCedente),
-  }));
+  // Mesma montagem usada pela Menina (src/lib/servicos/documentos.ts)
+  const { operacaoPDF, titulosPDF: titulosPDFComum, titulosFornecedor } = montarDadosDocumentos(operacao);
 
   const boletoConfigurado = Boolean(opConfig?.asaasConfigurado);
 
@@ -103,21 +77,7 @@ export default async function OperacaoDetalhePage({ params }: { params: { id: st
     linhaDigitavel: (t as any).linhaDigitavel ?? null,
   }));
 
-  const titulosPDF = operacao.titulos.map(t => ({
-    numero: t.numero,
-    tipo: t.tipo,
-    emitenteNome: t.emitenteNome,
-    emitenteCpfCnpj: t.emitenteCpfCnpj,
-    sacadoNome: t.sacadoNome,
-    sacadoCpfCnpj: t.sacadoCpfCnpj,
-    dataEmissao: formatarDataBR(t.dataEmissao),
-    dataVencimento: formatarDataBR(t.dataVencimento),
-    prazo: t.prazo,
-    valor: Number(t.valor),
-    taxaCliente: Number(t.taxaCliente),
-    encargo: Number(t.encargo),
-    valorLiquidoCliente: Number(t.valorLiquidoCliente),
-  }));
+  const titulosPDF = titulosPDFComum;
 
   const titulosXLS = operacao.titulos.map(t => ({
     numero: t.numero,

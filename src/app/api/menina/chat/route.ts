@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
       texto,
       imagens,
     });
-    return NextResponse.json({ resposta: r.resposta });
+    return NextResponse.json({ resposta: r.resposta, anexos: r.anexos.map(a => ({ nome: a.legenda, link: a.link })) });
   } catch (err) {
     if (err instanceof MeninaIndisponivel) return NextResponse.json({ error: err.message }, { status: 503 });
     console.error('[POST /api/menina/chat]', err);

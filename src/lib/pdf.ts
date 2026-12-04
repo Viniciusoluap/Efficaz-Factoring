@@ -442,8 +442,8 @@ function buildContato(endereco?: string | null, telefone?: string | null, email?
   return parts.length ? `, ${parts.join(', ')}` : '';
 }
 
-export async function gerarContratoOperacaoPDF(operacao: OperacaoPDF, titulos: TituloOperacaoPDF[], empresaConfig?: EmpresaConfig) {
-  if (!titulos.length) return;
+export async function gerarContratoOperacaoPDF(operacao: OperacaoPDF, titulos: TituloOperacaoPDF[], empresaConfig?: EmpresaConfig): Promise<jsPDF | undefined> {
+  if (!titulos.length) return undefined;
   const EMPRESA = buildEmpresa(empresaConfig);
 
   // Ordena por vencimento ASC, valor ASC
@@ -733,7 +733,8 @@ export async function gerarContratoOperacaoPDF(operacao: OperacaoPDF, titulos: T
       105, 294, { align: 'center' });
   }
 
-  doc.save(`contrato-operacao-${operacao.numero}.pdf`);
+  // Quem chama decide: .save() no navegador, .output('arraybuffer') no servidor
+  return doc;
 }
 
 // ─── EMISSÃO DE DOCUMENTOS (PROMISSÓRIA / BOLETO / CHEQUE) ───────────────────
@@ -744,8 +745,8 @@ export async function gerarContratoFornecedorPDF(
   operacao: OperacaoPDF,
   titulos: TituloFornecedorPDF[],
   empresaConfig?: EmpresaConfig,
-) {
-  if (!titulos.length) return;
+): Promise<jsPDF | undefined> {
+  if (!titulos.length) return undefined;
   const EMPRESA = buildEmpresa(empresaConfig);
 
   // Ordena por vencimento ASC, valor ASC
@@ -961,7 +962,7 @@ export async function gerarContratoFornecedorPDF(
       105, 294, { align: 'center' });
   }
 
-  doc.save(`contrato-fornecedor-${operacao.numero}.pdf`);
+  return doc;
 }
 
 export type TituloDocumentoItem = {

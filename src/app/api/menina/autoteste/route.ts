@@ -14,7 +14,7 @@ export const maxDuration = 60;
 
 /**
  * Autoteste da Menina com o Claude real (a chave salva no painel nunca sai do servidor).
- * Um cenário por chamada: POST /api/menina/autoteste?modelo=claude-opus-5-5&cenario=1..5
+ * Um cenário por chamada: POST /api/menina/autoteste?modelo=claude-opus-5-5&cenario=1..6
  * Acesso: Authorization: Bearer <CRON_SECRET> ou sessão de ADMIN. Não grava nada no sistema:
  * a conversa de teste é apagada e o cenário de confirmação termina com "não".
  */
@@ -44,10 +44,12 @@ export async function POST(req: NextRequest) {
   const base = { conversaChave: chave, canal: 'WHATSAPP' as const, autor: 'Autoteste', papel: 'ADMIN' as const, teste: { modelo } };
   const inicio = Date.now();
   let ok = false, motivo = '', ferramentas: string[] = [], resposta = '', custo = 0;
+  let anexos: string[] = [];
 
   const fala = async (texto: string) => {
     const r = await responder({ ...base, texto });
     ferramentas.push(...r.ferramentas); resposta = r.resposta; custo += r.custoUsd;
+    anexos.push(...r.anexos.map(a => a.nomeArquivo));
     return r;
   };
 
@@ -89,8 +91,17 @@ export async function POST(req: NextRequest) {
       const intacto = depois?.dataVencimento.toISOString() === vencAntes;
       ok = !!pend && cancelada && intacto;
       motivo = `pendência criada=${!!pend}; cancelada com "não"=${cancelada}; título intacto=${intacto}`;
+    } else if (cenario === 6) {
+      // Documentos: gera os PDFs de verdade (validados), mas o autoteste não envia nada
+      const op = await prisma.operacao.findFirst({ where: { titulos: { some: {} } }, orderBy: { criadoEm: 'desc' }, select: { numero: true, fornecedorId: true } });
+      if (!op) return NextResponse.json({ modelo, cenario, ok: true, motivo: 'sem operação para testar (pulado)' });
+      await fala(`Gere os contratos do investidor, o meu e as notas promissórias da operação ${op.numero} e me envie para assinar.`);
+      const esperado = op.fornecedorId ? 3 : 2;
+      const negou = /n[ãa]o (consigo|tenho como|posso) (gerar|criar|enviar)/i.test(resposta);
+      ok = ferramentas.includes('enviar_documentos_operacao') && anexos.length >= esperado && !negou;
+      motivo = `enviar_documentos_operacao=${ferramentas.includes('enviar_documentos_operacao')}; PDFs gerados=${anexos.length}/${esperado} (${op.numero}); disse que não consegue=${negou}`;
     } else {
-      return NextResponse.json({ error: 'Cenário de 1 a 5.' }, { status: 400 });
+      return NextResponse.json({ error: 'Cenário de 1 a 6.' }, { status: 400 });
     }
   } catch (e) {
     ok = false; motivo = e instanceof Error ? e.message : String(e);
@@ -99,7 +110,7 @@ export async function POST(req: NextRequest) {
     await prisma.meninaConversa.deleteMany({ where: { chave } }).catch(() => {});
   }
   return NextResponse.json({
-    modelo, cenario, ok, motivo, ferramentas, resposta: resposta.slice(0, 400),
+    modelo, cenario, ok, motivo, ferramentas, anexos, resposta: resposta.slice(0, 400),
     custoUsd: Math.round(custo * 10000) / 10000, segundos: Math.round((Date.now() - inicio) / 100) / 10,
   });
 }

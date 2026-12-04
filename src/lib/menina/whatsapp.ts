@@ -32,6 +32,8 @@ export interface RespostaPonte {
   responder: boolean;
   texto?: string;
   enviar?: { para: string; texto: string }[];
+  /** PDFs para a ponte baixar (com o token) e enviar nesta conversa logo depois do texto */
+  documentos?: { caminho: string; nomeArquivo: string; legenda: string }[];
 }
 
 const NADA: RespostaPonte = { responder: false };
@@ -168,7 +170,12 @@ async function atenderInterno(
       tipo: tipoMensagem(m),
       imagens: imagem ? [imagem] : [],
     });
-    return { responder: true, texto: paraWhatsApp(r.resposta) };
+    const documentos = r.anexos.map(a => ({
+      caminho: `/api/menina/ponte/documento?operacao=${encodeURIComponent(a.operacaoId)}&tipo=${a.tipo}`,
+      nomeArquivo: a.nomeArquivo,
+      legenda: a.legenda,
+    }));
+    return { responder: true, texto: paraWhatsApp(r.resposta), ...(documentos.length ? { documentos } : {}) };
   } catch (e) {
     if (e instanceof MeninaIndisponivel) return { responder: true, texto: e.message };
     console.error('[menina/whatsapp]', e);

@@ -12,6 +12,7 @@ import {
 import { hojeBR, diaBR, diasEntre, somarDias, inicioDoDiaBR, limitesMesBR, limitesAnoBR, formatarDataBR, ehFeriado } from '@/lib/datas';
 import { calcular, OPERACOES_CALCULADORA, type OperacaoCalculadora } from '@/lib/hp12c';
 import { NOMES_ESCRITA, prepararAcao } from './acoes';
+import { gerarDocumentoOperacao, TIPOS_DOCUMENTO, NOME_DOCUMENTO, type TipoDocumento } from '@/lib/servicos/documentos';
 import { lerConfigAsaas, saldo as saldoAsaas, extrato as extratoAsaas, consultarCobranca, TIPO_LANCAMENTO } from '@/lib/asaas';
 import { NOMES_MEMORIA, executarMemoria } from './memoria';
 
@@ -21,7 +22,10 @@ export interface Contexto {
   canal: 'SISTEMA' | 'WHATSAPP';
   conversaChave: string;
   memorias?: { id: string }[]; // lista mostrada na mensagem (para "esquecer #n")
+  anexos?: Anexo[];             // PDFs a enviar junto com a resposta (WhatsApp) ou links (chat)
 }
+
+export interface Anexo { operacaoId: string; tipo: TipoDocumento; nomeArquivo: string; legenda: string; link: string }
 
 type Ferramenta = Anthropic.Tool;
 
@@ -304,6 +308,19 @@ export const FERRAMENTAS_LEITURA: Ferramenta[] = [
       para: num('Valor final.'),
     }, ['operacao']),
     strict: true,
+  },
+  {
+    name: 'enviar_documentos_operacao',
+    description:
+      'Gera e envia os PDFs de uma operação (os mesmos dos botões da tela): contrato do cliente (cedente), contrato do fornecedor (investidor) e os documentos dos títulos (notas promissórias, boletos, cheques). No WhatsApp os arquivos chegam na conversa de quem pediu, logo após a sua resposta; no chat do sistema viram links para baixar. Não altera dados (não precisa de SIM). Use sempre que pedirem contrato, promissória, documentos para assinar ou para mandar ao cliente/investidor.',
+    input_schema: obj({
+      operacao: str('Número (OP-00016 ou 16) ou id da operação.'),
+      documentos: {
+        type: 'array',
+        items: { type: 'string', enum: [...TIPOS_DOCUMENTO] },
+        description: 'Quais: contrato_cliente, contrato_fornecedor, titulos. Omitido = os três.',
+      },
+    }, ['operacao']),
   },
   {
     name: 'saldo_conta',
@@ -771,6 +788,29 @@ const executores: Record<string, Executor> = {
     return { de: formatarDataBR(inicioDoDiaBR(a)), ate: formatarDataBR(inicioDoDiaBR(b)), dias_corridos: corridos, dias_uteis: corridos >= 0 ? uteis : -uteis, feriados_em_dia_de_semana: feriados };
   },
 
+  async enviar_documentos_operacao(e, ctx) {
+    const r = String(e.operacao ?? '').trim();
+    const so = r.replace(/\D/g, '');
+    const numero = /^\d+$/.test(r) ? `OP-${so.padStart(5, '0')}` : r.toUpperCase();
+    const op = await prisma.operacao.findFirst({ where: { OR: [{ id: r }, { numero }] }, select: { id: true } });
+    if (!op) return { erro: `Operação "${r}" não encontrada.` };
+    const pedidos: TipoDocumento[] = Array.isArray(e.documentos) && e.documentos.length
+      ? e.documentos.filter((d: string) => (TIPOS_DOCUMENTO as readonly string[]).includes(d))
+      : [...TIPOS_DOCUMENTO];
+    if (!pedidos.length) return { erro: 'Documento inválido. Use contrato_cliente, contrato_fornecedor ou titulos.' };
+    const r2 = await prepararAnexosOperacao(op.id, pedidos);
+    if (!r2.anexos.length) return { erro: `Não consegui gerar: ${r2.falhas.join('; ')}` };
+    (ctx.anexos ??= []).push(...r2.anexos);
+    return {
+      operacao: r2.numero,
+      gerados: r2.anexos.map(a => `${a.legenda} (${a.nomeArquivo})`),
+      ...(r2.falhas.length ? { nao_gerados: r2.falhas } : {}),
+      entrega: ctx.canal === 'WHATSAPP'
+        ? 'Os PDFs serão enviados nesta conversa do WhatsApp logo depois da sua resposta. Diga que estão sendo enviados (não diga que não consegue).'
+        : 'No chat do sistema aparecem como links para baixar logo abaixo da sua resposta.',
+    };
+  },
+
   async saldo_conta() {
     const cfg = await lerConfigAsaas();
     if (!cfg) return { erro: 'A conta Asaas ainda não está configurada no sistema.' };
@@ -822,6 +862,26 @@ async function situacaoBoleto(id: string) {
   } catch {
     return 'não consegui consultar o Asaas agora';
   }
+}
+
+/** Gera (para validar) os PDFs pedidos da operação e devolve os anexos prontos para enviar */
+export async function prepararAnexosOperacao(operacaoId: string, tipos: TipoDocumento[] = [...TIPOS_DOCUMENTO]) {
+  const op = await prisma.operacao.findUnique({ where: { id: operacaoId }, select: { id: true, numero: true } });
+  const anexos: Anexo[] = [], falhas: string[] = [];
+  if (!op) return { numero: '', anexos, falhas: ['Operação não encontrada.'] };
+  for (const tipo of tipos) {
+    try {
+      const g = await gerarDocumentoOperacao(op.id, tipo);
+      anexos.push({
+        operacaoId: op.id, tipo, nomeArquivo: g.nomeArquivo,
+        legenda: `${NOME_DOCUMENTO[tipo]} — ${op.numero}`,
+        link: `/api/operacoes/${op.id}/documentos/${tipo}`,
+      });
+    } catch (x) {
+      falhas.push(`${NOME_DOCUMENTO[tipo]}: ${x instanceof Error ? x.message : 'erro'}`);
+    }
+  }
+  return { numero: op.numero, anexos, falhas };
 }
 
 async function acharPessoa(tipo: 'cliente' | 'fornecedor', texto: string) {

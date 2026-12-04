@@ -40,3 +40,17 @@ export function enviarMensagem(mensagem) {
 export function pedirLembretes() {
   return chamar('/api/menina/lembretes', {}, 70_000);
 }
+
+/** Baixa do sistema um PDF que a Menina mandou enviar (rota protegida pelo token da ponte) */
+export async function baixarDocumento(caminho) {
+  if (!String(caminho).startsWith('/api/menina/ponte/documento')) throw new Error('caminho de documento inválido');
+  const r = await fetch(`${SISTEMA_URL}${caminho}`, {
+    headers: { Authorization: `Bearer ${PONTE_TOKEN}` },
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!r.ok) {
+    const d = await r.json().catch(() => ({}));
+    throw new Error(d?.error || `documento → ${r.status}`);
+  }
+  return Buffer.from(await r.arrayBuffer());
+}

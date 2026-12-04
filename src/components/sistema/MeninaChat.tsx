@@ -5,7 +5,7 @@ import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { Sparkles, X, Send, ImagePlus, RotateCcw, Loader2 } from 'lucide-react';
 
-interface Msg { id: string; papel: 'user' | 'assistant'; texto: string; tipo?: string; erro?: boolean; imagem?: string }
+interface Msg { id: string; papel: 'user' | 'assistant'; texto: string; tipo?: string; erro?: boolean; imagem?: string; anexos?: { nome: string; link: string }[] }
 
 // Reduz a foto para o tamanho que o Claude aproveita (lado ≤ 1568 px), em JPEG
 async function prepararImagem(file: File): Promise<string> {
@@ -89,7 +89,7 @@ export default function MeninaChat() {
       const d = await r.json().catch(() => ({}));
       if (r.status === 401) { window.location.href = '/login'; return; }
       if (!r.ok) throw new Error(d?.error || `Erro ${r.status}`);
-      setMsgs(m => [...m, { id: `a${Date.now()}`, papel: 'assistant', texto: d.resposta }]);
+      setMsgs(m => [...m, { id: `a${Date.now()}`, papel: 'assistant', texto: d.resposta, anexos: d.anexos }]);
     } catch (e) {
       setMsgs(m => [...m, { id: `e${Date.now()}`, papel: 'assistant', texto: e instanceof Error ? e.message : 'Erro de rede.', erro: true }]);
     } finally {
@@ -178,6 +178,15 @@ export default function MeninaChat() {
                 }`}>
                   {m.imagem && <img src={m.imagem} alt="" className="rounded-lg mb-1 max-h-48" />}
                   <Texto texto={m.texto} />
+                  {m.anexos?.length ? (
+                    <div className="mt-2 space-y-1">
+                      {m.anexos.map(a => (
+                        <a key={a.link} href={a.link} className="flex items-center gap-1.5 text-xs font-medium text-blue-700 bg-blue-50 rounded-lg px-2 py-1.5 hover:bg-blue-100">
+                          📄 {a.nome}
+                        </a>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               </div>
             ))}

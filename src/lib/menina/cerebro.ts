@@ -8,7 +8,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { prisma } from '@/lib/prisma';
 import { formatarDataExtensoBR } from '@/lib/datas';
 import { lerConfig } from './config';
-import { FERRAMENTAS_LEITURA, executarFerramenta, type Contexto } from './ferramentas';
+import { FERRAMENTAS_LEITURA, executarFerramenta, prepararAnexosOperacao, type Contexto, type Anexo } from './ferramentas';
 import { FERRAMENTAS_ESCRITA, pendenciaAtual, ehSim, ehNao, executarPendencia, cancelarPendencia } from './acoes';
 import { PROMPT_SISTEMA_INTERNO } from './prompt';
 import { FERRAMENTAS_MEMORIA, memoriasRelevantes, blocoMemoria, atualizarResumo } from './memoria';
@@ -97,7 +97,7 @@ async function registrarErroClaude(modelo: string, status: number | undefined, d
   }
 }
 
-export async function responder(e: EntradaMenina): Promise<{ resposta: string; custoUsd: number; ferramentas: string[] }> {
+export async function responder(e: EntradaMenina): Promise<{ resposta: string; custoUsd: number; ferramentas: string[]; anexos: Anexo[] }> {
   const config = await lerConfig();
   const apiKey = e.teste?.apiKey || config.anthropicApiKey;
   if (!config.ativa && !e.teste) throw new MeninaIndisponivel('A Menina está desligada. O administrador pode ligá-la em Configurações › Menina.');
@@ -118,8 +118,21 @@ export async function responder(e: EntradaMenina): Promise<{ resposta: string; c
   if (pendencia && e.texto && !e.imagens?.length && (ehSim(e.texto) || ehNao(e.texto))) {
     await prisma.meninaMensagem.create({ data: { conversaId: conversa.id, papel: 'user', autor: e.autor, tipo: e.tipo ?? 'texto', texto: e.texto } });
     let resposta: string;
+    let anexos: Anexo[] = [];
     if (ehSim(e.texto)) {
-      resposta = await executarPendencia(pendencia, e.canal);
+      const saida: { operacaoId?: string } = {};
+      resposta = await executarPendencia(pendencia, e.canal, saida);
+      // Custódia criada: já envia os contratos e os documentos dos títulos para assinatura
+      if (saida.operacaoId) {
+        const docs = await prepararAnexosOperacao(saida.operacaoId).catch(() => null);
+        if (docs?.anexos.length) {
+          anexos = docs.anexos;
+          resposta += e.canal === 'WHATSAPP'
+            ? `\n📄 Enviando os documentos para assinatura: ${docs.anexos.map(a => a.legenda.split(' — ')[0]).join(', ')}.`
+            : `\n📄 Documentos para assinatura nos links abaixo.`;
+          if (docs.falhas.length) resposta += `\n⚠️ Não gerado: ${docs.falhas.join('; ')}`;
+        }
+      }
     } else {
       await cancelarPendencia(pendencia.id);
       resposta = pendencia.acao === 'dar_baixa_titulo'
@@ -128,7 +141,7 @@ export async function responder(e: EntradaMenina): Promise<{ resposta: string; c
     }
     await prisma.meninaMensagem.create({ data: { conversaId: conversa.id, papel: 'assistant', autor: 'Menina', texto: resposta } });
     await prisma.meninaConversa.update({ where: { id: conversa.id }, data: { atualizadoEm: new Date() } });
-    return { resposta, custoUsd: 0, ferramentas: [] };
+    return { resposta, custoUsd: 0, ferramentas: [], anexos };
   }
 
   const anteriores = await prisma.meninaMensagem.findMany({
@@ -170,7 +183,7 @@ export async function responder(e: EntradaMenina): Promise<{ resposta: string; c
     mensagens.push({ role: 'user', content: conteudoAtual });
   }
 
-  const ctx: Contexto = { solicitante: e.autor, papel: e.papel, canal: e.canal, conversaChave: e.conversaChave, memorias };
+  const ctx: Contexto = { solicitante: e.autor, papel: e.papel, canal: e.canal, conversaChave: e.conversaChave, memorias, anexos: [] };
   const ferramentas = montarFerramentas();
   const client = clienteAnthropic(apiKey);
   const uso: Uso = { entrada: 0, saida: 0, cacheLeitura: 0, cacheEscrita: 0 };
@@ -259,7 +272,7 @@ export async function responder(e: EntradaMenina): Promise<{ resposta: string; c
       console.warn('[menina] resumo não atualizado', err instanceof Error ? err.message : err);
     }
   }
-  return { resposta, custoUsd: custoUsd(uso, preco), ferramentas: usadas };
+  return { resposta, custoUsd: custoUsd(uso, preco), ferramentas: usadas, anexos: ctx.anexos ?? [] };
 }
 
 /**
