@@ -48,7 +48,9 @@ export default function LoginPage() {
     setLoading(false);
 
     if (result?.error) {
-      setErro('E-mail ou senha incorretos. Tente novamente.');
+      setErro(result.error.includes('Muitas tentativas')
+        ? 'Muitas tentativas de login. Aguarde 15 minutos e tente de novo.'
+        : 'E-mail ou senha incorretos. Tente novamente.');
       return;
     }
 

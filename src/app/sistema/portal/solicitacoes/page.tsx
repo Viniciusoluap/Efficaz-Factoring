@@ -5,6 +5,7 @@ import { formatarMoeda } from '@/lib/calculos';
 import { Send, Inbox, AlertCircle, CheckCircle2, Loader2, Clock, Paperclip, X, ImageIcon, FileText, Trash2 } from 'lucide-react';
 import { formatarDataHoraBR } from '@/lib/datas';
 import { lerJson } from '@/lib/http';
+import { comprimirImagem } from '@/lib/imagem';
 
 const TIPOS = [
   { value: 'CHEQUE', label: 'Cheque' },
@@ -63,7 +64,8 @@ export default function PortalSolicitacoesPage() {
 
   const uploadArquivo = async (arq: Arquivo) => {
     const formData = new FormData();
-    formData.append('file', arq.file);
+    // Fotos grandes (iPhone) são reduzidas antes do envio
+    formData.append('file', await comprimirImagem(arq.file));
     formData.append('pasta', 'solicitacoes');
 
     try {
