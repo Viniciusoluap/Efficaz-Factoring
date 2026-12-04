@@ -326,6 +326,7 @@ model MeninaConfig {
   whatsappStatus       String?
   whatsappNumero       String?
   whatsappQr           String?  @db.Text
+  whatsappCaiuEm       DateTime? // quando a conexão caiu (null = conectado ou nunca conectou)
   whatsappCodigo       String?  // código de pareamento (conectar sem QR), informado pela ponte
   whatsappCodigoErro   String?
   whatsappGrupos       Json?    // grupos do número conectado [{ jid, nome }], informados pela ponte
@@ -482,4 +483,14 @@ model MeninaLembrete {
 
   @@index([enviadoEm, quando])
   @@map("menina_lembretes")
+}
+
+// Sessão do WhatsApp Web (credenciais e chaves do Baileys). Fica no banco para que deploys e reinícios do
+// Railway não derrubem a conexão. Só a ponte (com o token) lê e grava.
+model MeninaSessaoWhatsapp {
+  chave        String   @id
+  valor        String   @db.Text
+  atualizadoEm DateTime @updatedAt
+
+  @@map("menina_sessao_whatsapp")
 }

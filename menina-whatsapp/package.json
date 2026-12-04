@@ -8,7 +8,7 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node src/index.js",
-    "check": "node --check src/index.js && node --check src/ponte.js && node --check src/mensagens.js"
+    "check": "node --check src/index.js && node --check src/ponte.js && node --check src/mensagens.js && node --check src/sessao.js"
   },
   "dependencies": {
     "baileys": "7.0.1",
