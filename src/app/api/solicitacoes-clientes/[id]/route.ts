@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { INTERNOS, SO_ADMIN, requireRole } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
-  const session = await getServerSession(authOptions);
-  if (!session) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
+  const session = await requireRole(INTERNOS);
+  if (session instanceof NextResponse) return session;
 
   const body = await req.json();
   const { status, observacaoAdmin } = body;
@@ -22,8 +21,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
-  const session = await getServerSession(authOptions);
-  if (!session) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
+  const session = await requireRole(SO_ADMIN);
+  if (session instanceof NextResponse) return session;
 
   await prisma.solicitacaoCliente.delete({ where: { id: params.id } });
   return NextResponse.json({ ok: true });

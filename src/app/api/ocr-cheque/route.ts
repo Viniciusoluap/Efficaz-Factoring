@@ -1,3 +1,4 @@
+import { requireRole, INTERNOS, SO_ADMIN } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 
@@ -5,6 +6,9 @@ export const runtime = 'nodejs';
 export const maxDuration = 60; // Vercel: aumenta timeout de 10s para 60s
 
 export async function POST(req: NextRequest) {
+  const session = await requireRole(INTERNOS);
+  if (session instanceof NextResponse) return session;
+
   try {
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) {
@@ -14,8 +18,14 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { imageBase64, mediaType = 'image/jpeg' } = body;
 
-    if (!imageBase64) {
+    if (!imageBase64 || typeof imageBase64 !== 'string') {
       return NextResponse.json({ error: 'Imagem não fornecida.' }, { status: 400 });
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(mediaType)) {
+      return NextResponse.json({ error: 'Formato de imagem não suportado.' }, { status: 400 });
+    }
+    if (imageBase64.length > 6 * 1024 * 1024) {
+      return NextResponse.json({ error: 'Imagem muito grande.' }, { status: 413 });
     }
 
     const client = new Anthropic({ apiKey });
@@ -62,7 +72,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(dados);
   } catch (err: any) {
     console.error('[OCR cheque]', err);
-    const msg = err?.message ?? err?.error?.message ?? 'Erro ao processar imagem.';
-    return NextResponse.json({ error: msg }, { status: 500 });
+    return NextResponse.json({ error: 'Erro ao processar imagem. Tente uma foto mais nítida.' }, { status: 500 });
   }
 }

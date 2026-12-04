@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { INTERNOS, SO_ADMIN, requireRole } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { calcularOperacao, calcularFiscal } from '@/lib/calculos';
 
 const parseDate = (s: string) => new Date(s.includes('T') ? s : s + 'T12:00:00.000Z');
 
 export async function GET() {
-  const session = await getServerSession(authOptions);
-  if (!session) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
+  const session = await requireRole(INTERNOS);
+  if (session instanceof NextResponse) return session;
 
   const operacoes = await prisma.operacao.findMany({
     orderBy: { criadoEm: 'desc' },
@@ -22,8 +21,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
+  const session = await requireRole(INTERNOS);
+  if (session instanceof NextResponse) return session;
 
   try {
     const body = await req.json();
@@ -131,6 +130,8 @@ export async function POST(req: NextRequest) {
     if (msg.startsWith('TITULO_INVALIDO:')) {
       return NextResponse.json({ error: `Título ${msg.split(':')[1]}: valor ou data inválidos.` }, { status: 400 });
     }
-    return NextResponse.json({ error: 'Erro ao criar operação.', detail: msg.slice(0, 300) }, { status: 500 });
+    // Mostra só o código do erro (ex.: P2002) para diagnóstico, sem detalhes internos do banco
+    const codigo = (err as any)?.code ? String((err as any).code) : undefined;
+    return NextResponse.json({ error: 'Erro ao criar operação.', detail: codigo }, { status: 500 });
   }
 }

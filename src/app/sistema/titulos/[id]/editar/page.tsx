@@ -142,18 +142,12 @@ export default function EditarTituloPage() {
           emitenteCpfCnpj: form.emitenteCpfCnpj,
           sacadoNome: form.sacadoNome,
           sacadoCpfCnpj: form.sacadoCpfCnpj,
-          dataEmissao: new Date(form.dataEmissao),
-          dataVencimento: new Date(form.dataVencimento),
+          dataEmissao: form.dataEmissao,
+          dataVencimento: form.dataVencimento,
           valor: Number(form.valor),
           taxaCliente: Number(form.taxaCliente),
           taxaFornecedor: Number(form.taxaFornecedor),
-          prazo: calc.prazo,
-          encargo: calc.encargo,
-          valorLiquidoCliente: calc.valorLiquidoCliente,
-          custoCedente: calc.custoCedente,
-          spreadBruto: calc.spreadBruto,
-          impostoProvisao: calc.impostoProvisao,
-          spreadLiquido: calc.spreadLiquido,
+          // Valores financeiros são recalculados no servidor com a configuração fiscal
         }),
       });
       if (!res.ok) throw new Error((await res.json()).error ?? 'Erro ao salvar.');

@@ -2,10 +2,12 @@ import { put } from '@vercel/blob';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { validarArquivo } from '@/lib/upload';
 
 export const runtime = 'nodejs';
 
-const MAX_SIZE = 2 * 1024 * 1024; // 2MB
+// Pastas aceitas (o cliente só escolhe entre estas; o resto do caminho é montado aqui)
+const PASTAS = ['solicitacoes', 'fotos-perfil'];
 
 export async function POST(req: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -15,29 +17,19 @@ export async function POST(req: NextRequest) {
 
   const formData = await req.formData();
   const file = formData.get('file') as File | null;
-  const pasta = (formData.get('pasta') as string) || 'uploads';
+  const pastaPedida = String(formData.get('pasta') ?? '');
+  const pasta = PASTAS.includes(pastaPedida) ? pastaPedida : 'solicitacoes';
 
   if (!file) return NextResponse.json({ error: 'Nenhum arquivo enviado.' }, { status: 400 });
 
-  if (file.size > MAX_SIZE) {
-    return NextResponse.json({ error: 'Arquivo muito grande. Máximo 2MB por arquivo.' }, { status: 413 });
-  }
-
-  const ext = (file.name.split('.').pop() ?? 'bin').toLowerCase();
+  const v = validarArquivo(file);
+  if ('erro' in v) return NextResponse.json({ error: v.erro }, { status: 400 });
+  const { ext, contentType } = v;
   const filename = `${pasta}/${userId}/${Date.now()}.${ext}`;
-  const mimeByExt: Record<string, string> = {
-    pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg',
-    png: 'image/png', gif: 'image/gif', webp: 'image/webp',
-    bmp: 'image/bmp', tiff: 'image/tiff', tif: 'image/tiff',
-    heic: 'image/heic', heif: 'image/heif',
-  };
-  const contentType = file.type && file.type !== 'application/octet-stream'
-    ? file.type
-    : (mimeByExt[ext] ?? 'application/octet-stream');
 
-  // Try Vercel Blob first; fall back to base64 data URI if not configured
+  // Vercel Blob primeiro (nome com sufixo aleatório); base64 só se o Blob não estiver configurado
   try {
-    const blob = await put(filename, file, { access: 'public', contentType });
+    const blob = await put(filename, file, { access: 'public', contentType, addRandomSuffix: true });
     return NextResponse.json({ url: blob.url });
   } catch {
     const buffer = await file.arrayBuffer();

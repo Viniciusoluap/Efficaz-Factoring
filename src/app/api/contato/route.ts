@@ -4,6 +4,29 @@ import { prisma } from '@/lib/prisma';
 
 const EMAIL_DESTINO = 'contato@grupoefficaz.com.br';
 
+// Escapa texto vindo do formulário antes de colocar no HTML dos e-mails
+function esc(v: unknown) {
+  return String(v ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// Limite simples por IP (memória da instância): no máximo 5 envios a cada 10 minutos
+const JANELA_MS = 10 * 60 * 1000;
+const MAX_ENVIOS = 5;
+const enviosPorIp = new Map<string, number[]>();
+function excedeuLimite(ip: string) {
+  const agora = Date.now();
+  const recentes = (enviosPorIp.get(ip) ?? []).filter(t => agora - t < JANELA_MS);
+  if (recentes.length >= MAX_ENVIOS) { enviosPorIp.set(ip, recentes); return true; }
+  recentes.push(agora);
+  enviosPorIp.set(ip, recentes);
+  if (enviosPorIp.size > 5000) enviosPorIp.clear();
+  return false;
+}
+
+const LIMITES = { name: 120, company: 160, email: 160, phone: 40, companyType: 80, service: 120, message: 3000 };
+
 function criarTransporter() {
   return nodemailer.createTransport({
     host: process.env.SMTP_HOST,
@@ -191,14 +214,32 @@ function htmlConfirmacao(nome: string) {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const { name, company, email, phone, companyType, service, message } = body;
+    const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'desconhecido';
+    if (excedeuLimite(ip)) {
+      return NextResponse.json({ error: 'Muitas solicitações. Tente novamente em alguns minutos.' }, { status: 429 });
+    }
+
+    let body: any;
+    try { body = await req.json(); } catch { return NextResponse.json({ error: 'Dados inválidos.' }, { status: 400 }); }
+    const campo = (k: keyof typeof LIMITES) => String(body?.[k] ?? '').trim();
+    const { name, company, email, phone, companyType, service, message } = {
+      name: campo('name'), company: campo('company'), email: campo('email'), phone: campo('phone'),
+      companyType: campo('companyType'), service: campo('service'), message: campo('message'),
+    };
 
     if (!name || !company || !email || !phone) {
       return NextResponse.json(
         { error: 'Campos obrigatórios ausentes.' },
         { status: 400 }
       );
+    }
+    for (const [k, max] of Object.entries(LIMITES)) {
+      if (campo(k as keyof typeof LIMITES).length > max) {
+        return NextResponse.json({ error: 'Algum campo passou do tamanho permitido.' }, { status: 400 });
+      }
+    }
+    if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) {
+      return NextResponse.json({ error: 'E-mail inválido.' }, { status: 400 });
     }
 
     // Salva no banco de dados (sempre funciona)
@@ -231,8 +272,11 @@ export async function POST(req: NextRequest) {
             from,
             to: [EMAIL_DESTINO],
             reply_to: email,
-            subject: `Nova solicitação de análise – ${company}`,
-            html: htmlEmail({ name, company, email, phone, companyType, service, message }),
+            subject: `Nova solicitação de análise – ${company.replace(/[\r\n]+/g, ' ')}`,
+            html: htmlEmail({
+              name: esc(name), company: esc(company), email: esc(email), phone: esc(phone),
+              companyType: esc(companyType), service: esc(service), message: esc(message),
+            }),
           }),
         });
 
@@ -244,7 +288,7 @@ export async function POST(req: NextRequest) {
             from,
             to: [email],
             subject: 'Recebemos sua solicitação – Efficaz Factoring',
-            html: htmlConfirmacao(name),
+            html: htmlConfirmacao(esc(name)),
           }),
         });
       } catch (emailErr) {

@@ -1,9 +1,13 @@
+import { requireRole, INTERNOS, SO_ADMIN } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import { prisma } from '@/lib/prisma';
 import { startOfMonth, endOfMonth } from 'date-fns';
 
 export async function GET(req: NextRequest) {
+  const session = await requireRole(INTERNOS);
+  if (session instanceof NextResponse) return session;
+
   const token = await getToken({ req });
   if (!token) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
 
@@ -70,7 +74,7 @@ export async function GET(req: NextRequest) {
 
   let config: any = null;
   try {
-    const cfgRows = await prisma.$queryRaw<any[]>`SELECT * FROM configuracoes WHERE id = 'default'`;
+    const cfgRows = await prisma.$queryRaw<any[]>`SELECT "taxaMinimaFiscal", "aliquotaImposto" FROM configuracoes WHERE id = 'default'`;
     config = cfgRows[0] ?? null;
   } catch {}
 

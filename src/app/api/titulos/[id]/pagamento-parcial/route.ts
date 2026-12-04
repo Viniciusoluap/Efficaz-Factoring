@@ -1,9 +1,13 @@
+import { requireRole, INTERNOS, SO_ADMIN } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import { prisma } from '@/lib/prisma';
 import { calcularOperacao, calcularFiscal } from '@/lib/calculos';
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+  const session = await requireRole(INTERNOS);
+  if (session instanceof NextResponse) return session;
+
   const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
   if (!token) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
 

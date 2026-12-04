@@ -1,3 +1,4 @@
+import { requireRole, INTERNOS, SO_ADMIN } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import { prisma } from '@/lib/prisma';
@@ -7,6 +8,9 @@ async function auth(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+  const session = await requireRole(INTERNOS);
+  if (session instanceof NextResponse) return session;
+
   if (!await auth(req)) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
   const cliente = await prisma.cliente.findUnique({ where: { id: params.id } });
   if (!cliente) return NextResponse.json({ error: 'Não encontrado.' }, { status: 404 });
@@ -14,6 +18,9 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+  const session = await requireRole(INTERNOS);
+  if (session instanceof NextResponse) return session;
+
   if (!await auth(req)) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
 
   try {
@@ -56,6 +63,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+  const session = await requireRole(SO_ADMIN);
+  if (session instanceof NextResponse) return session;
+
   if (!await auth(req)) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
 
   try {

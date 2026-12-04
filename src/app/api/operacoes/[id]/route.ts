@@ -1,8 +1,12 @@
+import { requireRole, INTERNOS, SO_ADMIN } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import { prisma } from '@/lib/prisma';
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+  const session = await requireRole(INTERNOS);
+  if (session instanceof NextResponse) return session;
+
   const token = await getToken({ req });
   if (!token) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
 
@@ -19,6 +23,9 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+  const session = await requireRole(INTERNOS);
+  if (session instanceof NextResponse) return session;
+
   const token = await getToken({ req });
   if (!token) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
 
@@ -35,6 +42,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+  const session = await requireRole(SO_ADMIN);
+  if (session instanceof NextResponse) return session;
+
   const token = await getToken({ req });
   if (!token) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
 
