@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { calcularOperacao, calcularFiscal, formatarMoeda } from '@/lib/calculos';
+import { calcularOperacao, calcularFiscal, formatarMoeda, validarTaxas } from '@/lib/calculos';
 import { differenceInDays, isValid } from 'date-fns';
 import { Save, Calculator, AlertCircle, ArrowLeft, Plus, Trash2, ChevronDown, ChevronUp, CheckCircle2, Lock, Copy } from 'lucide-react';
 import Link from 'next/link';
@@ -248,6 +248,8 @@ export default function NovoTituloPage() {
       setErro('Informe as taxas da operação para continuar.');
       return;
     }
+    const erroTaxa = validarTaxas(parseFloat(taxaCliente.replace(',', '.')), parseFloat(taxaFornecedor.replace(',', '.')));
+    if (erroTaxa) { setErro(erroTaxa); return; }
     setErro('');
     setEtapa('titulos');
   };
@@ -262,6 +264,11 @@ export default function NovoTituloPage() {
       }
       if (t.dataVencimento <= t.dataEmissao) {
         setErro(`Título ${t.numero}: o vencimento precisa ser depois da emissão.`);
+        return;
+      }
+      const prev = calcPreview(t, taxaCliente, taxaFornecedor);
+      if (prev && prev.valorLiquidoCliente <= 0) {
+        setErro(`Título ${t.numero}: o valor é menor que o encargo (mínimo R$ 50,00).`);
         return;
       }
     }

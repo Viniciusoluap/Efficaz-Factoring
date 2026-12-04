@@ -5,6 +5,7 @@ import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, Save, AlertCircle, Loader2 } from 'lucide-react';
 import { lerJson } from '@/lib/http';
+import GerarAcessoPortal from '@/components/sistema/GerarAcessoPortal';
 
 export default function EditarFornecedorPage() {
   const router = useRouter();
@@ -124,6 +125,8 @@ export default function EditarFornecedorPage() {
           </Link>
         </div>
       </form>
+
+      <GerarAcessoPortal tipo="fornecedores" id={id} />
     </div>
   );
 }

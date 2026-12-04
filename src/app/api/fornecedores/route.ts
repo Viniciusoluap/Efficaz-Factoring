@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { INTERNOS, SO_ADMIN, requireRole } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
+import { gerarSenhaAcesso } from '@/lib/senha';
 
 export async function GET(req: NextRequest) {
   const session = await requireRole(INTERNOS);
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest) {
 
     const senhaHash = senhaPortal
       ? await bcrypt.hash(senhaPortal, 10)
-      : await bcrypt.hash(Math.random().toString(36).slice(-8), 10);
+      : await bcrypt.hash(gerarSenhaAcesso(), 10); // acesso real é gerado depois em "Gerar senha do portal"
 
     const usuario = await prisma.usuario.create({
       data: { nome, email, senha: senhaHash, perfil: 'FORNECEDOR' },

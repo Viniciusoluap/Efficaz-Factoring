@@ -1,7 +1,7 @@
 import { requireRole, INTERNOS, SO_ADMIN } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { calcularOperacao, calcularFiscal } from '@/lib/calculos';
+import { calcularOperacao, calcularFiscal, validarTaxas } from '@/lib/calculos';
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   const session = await requireRole(INTERNOS);
@@ -63,6 +63,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       return NextResponse.json({ error: 'Valor, taxas ou datas inválidos.' }, { status: 400 });
     }
 
+    const erroTaxa = validarTaxas(taxaCliente, taxaFornecedor);
+    if (erroTaxa) return NextResponse.json({ error: erroTaxa }, { status: 400 });
+
     let config: any = null;
     try {
       const rows = await prisma.$queryRaw<any[]>`SELECT "taxaMinimaFiscal", "aliquotaImposto" FROM configuracoes WHERE id = 'default'`;
@@ -74,6 +77,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       resultado = calcularOperacao({ valor, taxaCliente, taxaFornecedor, dataEmissao, dataVencimento });
     } catch (e) {
       return NextResponse.json({ error: e instanceof Error ? e.message : 'Datas inválidas.' }, { status: 400 });
+    }
+    if (resultado.valorLiquidoCliente <= 0) {
+      return NextResponse.json({ error: 'O valor do título é menor que o encargo (mínimo R$ 50,00); o líquido do cliente ficaria zero ou negativo.' }, { status: 400 });
     }
     const fiscal = calcularFiscal(
       resultado, valor, resultado.prazoEfetivo,
