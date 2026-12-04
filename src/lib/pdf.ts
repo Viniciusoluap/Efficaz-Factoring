@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatarCpfCnpj } from '@/lib/calculos';
+import { DEVEDOR_SIGILOSO } from '@/lib/sigilo';
 
 export type DadosTitulo = {
   numero: string;
@@ -409,6 +410,8 @@ export type OperacaoPDF = {
   fornecedorEmail?: string;
   fornecedorTelefone?: string;
   criadoEm: string; // dd/MM/yyyy HH:mm
+  /** 1 = contratos antigos (como sempre foram); 2 = com sigilo entre cliente e investidor (comissão mercantil) */
+  modeloContrato?: number;
 };
 
 export type TituloFornecedorPDF = {
@@ -420,6 +423,8 @@ export type TituloFornecedorPDF = {
   prazo: number;
   valor: number;
   custoCedente: number; // encargo do fornecedor (ganho do fornecedor)
+  emitenteNome?: string;
+  emitenteCpfCnpj?: string;
 };
 
 const MESES_PT = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
@@ -523,7 +528,8 @@ export async function gerarContratoOperacaoPDF(operacao: OperacaoPDF, titulos: T
   if (operacao.clienteNome) {
     y = paragrafo(doc, `CLIENTE CUSTODIANTE: ${operacao.clienteNome}.`, y, L, W);
   }
-  if (operacao.fornecedorNome) {
+  // Modelo 2: o cliente não fica sabendo quem é o investidor
+  if (operacao.fornecedorNome && operacao.modeloContrato !== 2) {
     y = paragrafo(doc, `FORNECEDOR DE CAPITAL: ${operacao.fornecedorNome}.`, y, L, W);
   }
 
@@ -535,6 +541,11 @@ export async function gerarContratoOperacaoPDF(operacao: OperacaoPDF, titulos: T
   y = paragrafo(doc,
     `1.2. A presente operação caracteriza-se como fomento mercantil (factoring), modalidade "convencional", consistindo na aquisição de créditos oriundos de transações mercantis, com pagamento à vista do valor líquido acordado e assunção, pela CESSIONÁRIA, dos riscos de inadimplência dos DEVEDORES, ressalvadas as hipóteses de co-obrigação previstas neste contrato.`,
     y, L, W);
+  if (operacao.modeloContrato === 2) {
+    y = paragrafo(doc,
+      `1.3. A CESSIONÁRIA poderá adquirir os créditos objeto deste contrato em nome próprio, inclusive por conta de terceiros, na forma dos arts. 693 a 709 do Código Civil, bem como ceder, endossar, caucionar ou de qualquer forma negociar os créditos adquiridos, independentemente de anuência ou notificação ao CEDENTE. O CEDENTE não terá relação jurídica nem ação contra tais terceiros, nem estes contra o CEDENTE (art. 694 do Código Civil), permanecendo a CESSIONÁRIA como sua única contraparte para todos os fins deste contrato. A identidade de eventuais terceiros e as condições ajustadas com eles são sigilosas.`,
+      y, L, W);
+  }
 
   // ── CLÁUSULA 2ª — CRÉDITOS CEDIDOS ──────────────────────────────
   y = secao(doc, 'CLÁUSULA SEGUNDA – DOS CRÉDITOS CEDIDOS E DAS CONDIÇÕES FINANCEIRAS', y, L);
@@ -747,6 +758,8 @@ export async function gerarContratoFornecedorPDF(
   empresaConfig?: EmpresaConfig,
 ): Promise<jsPDF | undefined> {
   if (!titulos.length) return undefined;
+  // Operações novas: contrato de comissão mercantil, sem o cliente (sigilo entre as partes)
+  if (operacao.modeloContrato === 2) return gerarContratoComissaoPDF(operacao, titulos, empresaConfig);
   const EMPRESA = buildEmpresa(empresaConfig);
 
   // Ordena por vencimento ASC, valor ASC
@@ -959,6 +972,249 @@ export async function gerarContratoFornecedorPDF(
       105, 289, { align: 'center' });
     doc.text(
       `Operação Nº ${operacao.numero} — Contrato Fornecedor  —  Página ${i} de ${totalPags}`,
+      105, 294, { align: 'center' });
+  }
+
+  return doc;
+}
+
+// ─── CONTRATO DE COMISSÃO MERCANTIL (INVESTIDOR) — MODELO 2 ──────────────────
+// O investidor (COMITENTE) contrata só com a Efficaz (COMISSÁRIA), que adquire os créditos
+// em nome próprio e por conta dele (arts. 693 a 709 do Código Civil). O cliente (cedente)
+// não aparece: nem nome, nem documento, nem a taxa que ele paga.
+
+const soDigitos = (v?: string | null) => String(v ?? '').replace(/\D/g, '');
+export { DEVEDOR_SIGILOSO };
+
+/** Quem paga o título (promissória: o emitente; boleto/cheque: o sacado), escondendo quando é o próprio cliente */
+export function devedorParaInvestidor(
+  t: { tipo: string; sacadoNome: string; sacadoCpfCnpj: string; emitenteNome?: string | null; emitenteCpfCnpj?: string | null },
+  clienteCpfCnpj?: string | null,
+): { nome: string; documento: string | null } {
+  const promissoria = t.tipo === 'PROMISSORIA' && !!t.emitenteNome;
+  const nome = promissoria ? String(t.emitenteNome) : t.sacadoNome;
+  const doc = promissoria ? (t.emitenteCpfCnpj ?? '') : t.sacadoCpfCnpj;
+  const cli = soDigitos(clienteCpfCnpj);
+  if (cli && soDigitos(doc) === cli) return { nome: DEVEDOR_SIGILOSO, documento: null };
+  return { nome, documento: doc || null };
+}
+
+export async function gerarContratoComissaoPDF(
+  operacao: OperacaoPDF,
+  titulos: TituloFornecedorPDF[],
+  empresaConfig?: EmpresaConfig,
+): Promise<jsPDF | undefined> {
+  if (!titulos.length) return undefined;
+  const EMPRESA = buildEmpresa(empresaConfig);
+
+  const titulosOrdenados = [...titulos].sort((a, b) => {
+    const dateDiff = parseDateStr(a.dataVencimento) - parseDateStr(b.dataVencimento);
+    if (dateDiff !== 0) return dateDiff;
+    return a.valor - b.valor;
+  });
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const L = 18;
+  const W = 174;
+  let y = 0;
+
+  const totalValor    = titulosOrdenados.reduce((s, t) => s + t.valor, 0);
+  const totalRend     = Math.round(titulosOrdenados.reduce((s, t) => s + t.custoCedente, 0) * 100) / 100;
+  const totalAporte   = Math.round((totalValor - totalRend) * 100) / 100;
+  const comitenteNome = operacao.fornecedorNome ?? 'COMITENTE';
+
+  // ── CABEÇALHO ─────────────────────────────────────────────────────────────
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, 210, 32, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(15);
+  doc.setFont('helvetica', 'bold');
+  doc.text(EMPRESA.fantasia.toUpperCase(), L, 13);
+  doc.setFontSize(8);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(160, 175, 210);
+  doc.text('CONTRATO DE COMISSÃO MERCANTIL PARA AQUISIÇÃO DE CRÉDITOS', L, 20);
+  doc.text(`CNPJ ${EMPRESA.cnpj}  ·  ${EMPRESA.email}`, L, 26);
+
+  y = 42;
+  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(12);
+  doc.setFont('helvetica', 'bold');
+  doc.text('CONTRATO DE COMISSÃO MERCANTIL', 105, y, { align: 'center' });
+  y += 5;
+  doc.text('PARA AQUISIÇÃO DE CRÉDITOS', 105, y, { align: 'center' });
+  y += 7;
+  doc.setFontSize(8);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(100, 100, 130);
+  doc.text(`Operação Nº ${operacao.numero}  ·  Gerado em ${operacao.criadoEm}  ·  ${titulos.length} crédito(s)`, 105, y, { align: 'center' });
+  y += 5;
+  doc.setDrawColor(200, 210, 230);
+  doc.setLineWidth(0.4);
+  doc.line(L, y, 210 - L, y);
+  y += 8;
+
+  // ── PARTES ────────────────────────────────────────────────────────────────
+  y = secao(doc, 'IDENTIFICAÇÃO DAS PARTES', y, L);
+  y = paragrafo(doc,
+    `COMITENTE: ${comitenteNome}, inscrito(a) no CPF/CNPJ sob o nº ${formatarCpfCnpj(operacao.fornecedorCpfCnpj ?? '—')}${buildContato(undefined, operacao.fornecedorTelefone, operacao.fornecedorEmail)}, doravante denominado(a) simplesmente "COMITENTE".`,
+    y, L, W);
+  y = paragrafo(doc,
+    `COMISSÁRIA: ${EMPRESA.razaoSocial}, pessoa jurídica de direito privado, inscrita no CNPJ/MF sob o nº ${EMPRESA.cnpj}, com sede na ${EMPRESA.endereco}, ${EMPRESA.cidade}, ${EMPRESA.cep}, doravante denominada simplesmente "COMISSÁRIA".`,
+    y, L, W);
+
+  // ── CLÁUSULA 1ª ───────────────────────────────────────────────────────────
+  y = secao(doc, 'CLÁUSULA PRIMEIRA – DO OBJETO E DA NATUREZA JURÍDICA', y, L);
+  for (const p of [
+    '1.1. Por este instrumento, o COMITENTE encarrega a COMISSÁRIA de adquirir, em nome próprio e por conta do COMITENTE, os créditos discriminados na Cláusula Segunda, nos termos dos arts. 693 a 709 do Código Civil Brasileiro (Lei nº 10.406/2002).',
+    '1.2. A COMISSÁRIA contrata com os cedentes dos créditos em seu próprio nome, ficando diretamente obrigada perante eles. Os cedentes não terão ação contra o COMITENTE, nem o COMITENTE contra os cedentes (art. 694 do Código Civil).',
+    '1.3. Este contrato não constitui mútuo, depósito, aplicação financeira, captação de recursos nem promessa de rendimento. Os recursos aportados pelo COMITENTE destinam-se exclusivamente à aquisição dos créditos aqui discriminados, e o retorno do COMITENTE depende unicamente do pagamento desses créditos pelos respectivos devedores.',
+  ]) { y = paragrafo(doc, p, y, L, W); }
+
+  // ── CLÁUSULA 2ª ───────────────────────────────────────────────────────────
+  y = secao(doc, 'CLÁUSULA SEGUNDA – DOS CRÉDITOS E DO APORTE', y, L);
+  y = paragrafo(doc,
+    `2.1. Os créditos adquiridos por conta do COMITENTE totalizam o valor nominal de ${R(totalValor)}. Pela aquisição, o COMITENTE aportará ${R(totalAporte)} (${valorPorExtenso(totalAporte)}), correspondente ao deságio de ${operacao.taxaFornecedor.toFixed(4)}% ao mês, de modo que o resultado esperado do COMITENTE, se todos os créditos forem pagos nos vencimentos, é de ${R(totalRend)}.`,
+    y, L, W);
+
+  y = addPage(doc, y + 10).y;
+  autoTable(doc, {
+    startY: y,
+    margin: { left: L, right: L },
+    head: [['Nº', 'Tipo', 'Devedor', 'Vencimento', 'Prazo', 'Valor Nominal', 'Resultado', 'Aporte']],
+    body: titulosOrdenados.map(t => {
+      const dev = devedorParaInvestidor(t, operacao.clienteCpfCnpj);
+      return [
+        t.numero,
+        t.tipo === 'PROMISSORIA' ? 'Promissória' : t.tipo === 'BOLETO' ? 'Boleto' : 'Cheque',
+        dev.documento ? `${dev.nome}\n${formatarCpfCnpj(dev.documento)}` : dev.nome,
+        t.dataVencimento,
+        `${t.prazo}d`,
+        R(t.valor),
+        R(t.custoCedente),
+        R(t.valor - t.custoCedente),
+      ];
+    }),
+    foot: [['TOTAL', '', '', '', '', R(totalValor), R(totalRend), R(totalAporte)]],
+    styles: { fontSize: 7.5, cellPadding: 2.5 },
+    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontStyle: 'bold', fontSize: 7.5 },
+    footStyles: { fillColor: [230, 235, 245], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 7.5 },
+    alternateRowStyles: { fillColor: [245, 248, 255] },
+    columnStyles: {
+      0: { cellWidth: 14 },
+      1: { cellWidth: 22, overflow: 'ellipsize' },
+      2: { cellWidth: 32 },
+      3: { cellWidth: 20 },
+      4: { cellWidth: 14, halign: 'right' },
+      5: { cellWidth: 24, halign: 'right' },
+      6: { cellWidth: 24, halign: 'right' },
+      7: { cellWidth: 24, halign: 'right' },
+    },
+  });
+  y = (doc as any).lastAutoTable.finalY + 6;
+  y = paragrafo(doc,
+    `2.2. O aporte de ${R(totalAporte)} será depositado pelo COMITENTE na conta indicada pela COMISSÁRIA em até 1 (um) dia útil após a assinatura deste instrumento. Sem o aporte, a COMISSÁRIA fica desobrigada de adquirir os créditos por conta do COMITENTE.`,
+    y, L, W);
+
+  // ── CLÁUSULA 3ª ───────────────────────────────────────────────────────────
+  y = secao(doc, 'CLÁUSULA TERCEIRA – DO SIGILO DOS CEDENTES E DA GUARDA DOS DOCUMENTOS', y, L);
+  for (const p of [
+    '3.1. A identificação dos cedentes, as condições ajustadas com eles e os títulos e documentos originais ficam sob a guarda e o sigilo da COMISSÁRIA, que os apresentará somente por determinação judicial ou de autoridade competente, ou quando indispensáveis à cobrança judicial dos créditos.',
+    '3.2. Os créditos ficam individualizados neste instrumento pelo número, tipo, devedor, vencimento e valor nominal, o que as partes reconhecem como suficiente para todos os fins. Quando o devedor for o próprio cedente, sua identificação é substituída pela indicação "Cedente – sigiloso".',
+  ]) { y = paragrafo(doc, p, y, L, W); }
+
+  // ── CLÁUSULA 4ª ───────────────────────────────────────────────────────────
+  y = secao(doc, 'CLÁUSULA QUARTA – DO REPASSE E DA PRESTAÇÃO DE CONTAS', y, L);
+  for (const p of [
+    '4.1. A COMISSÁRIA repassará ao COMITENTE os valores recebidos dos devedores em razão dos créditos aqui discriminados em até 2 (dois) dias úteis contados da sua compensação, na conta bancária de titularidade do COMITENTE.',
+    '4.2. A COMISSÁRIA prestará contas ao COMITENTE da situação de cada crédito (pago, a vencer, vencido ou em cobrança), por meio do portal do investidor ou de relatório, sempre que solicitado (arts. 668 e 709 do Código Civil).',
+  ]) { y = paragrafo(doc, p, y, L, W); }
+
+  // ── CLÁUSULA 5ª ───────────────────────────────────────────────────────────
+  y = secao(doc, 'CLÁUSULA QUINTA – DA REMUNERAÇÃO DA COMISSÁRIA', y, L);
+  y = paragrafo(doc,
+    '5.1. A remuneração da COMISSÁRIA corresponde à diferença entre o preço pago aos cedentes e o aporte do COMITENTE, retida pela COMISSÁRIA no ato da aquisição. O COMITENTE declara ciência e concordância com essa forma de remuneração, nada mais lhe sendo cobrado a esse título, e reconhece que o seu valor e as condições ajustadas com os cedentes não integram este instrumento.',
+    y, L, W);
+
+  // ── CLÁUSULA 6ª ───────────────────────────────────────────────────────────
+  y = secao(doc, 'CLÁUSULA SEXTA – DOS RISCOS E DAS RESPONSABILIDADES', y, L);
+  for (const p of [
+    '6.1. O risco do inadimplemento ou da insolvência dos devedores corre por conta do COMITENTE. A COMISSÁRIA não responde pela solvência das pessoas com quem contratar, não havendo cláusula del credere (arts. 697 e 698 do Código Civil), e não garante o capital aportado nem qualquer rendimento.',
+    '6.2. A COMISSÁRIA obriga-se a agir com o cuidado e a diligência de quem administra negócio próprio (art. 696 do Código Civil), promovendo a cobrança extrajudicial dos créditos vencidos e exercendo, em benefício do COMITENTE, os direitos de regresso e de co-obrigação ajustados com os cedentes. A cobrança judicial, quando necessária, será ajustada entre as partes.',
+    '6.3. Os valores recuperados, por qualquer meio, serão repassados ao COMITENTE na forma da Cláusula Quarta, deduzidas as despesas de cobrança comprovadas.',
+  ]) { y = paragrafo(doc, p, y, L, W); }
+
+  // ── CLÁUSULA 7ª ───────────────────────────────────────────────────────────
+  y = secao(doc, 'CLÁUSULA SÉTIMA – DO SIGILO E DA PROTEÇÃO DE DADOS', y, L);
+  y = paragrafo(doc,
+    '7.1. As partes manterão sigilo sobre as condições deste contrato e sobre os dados pessoais a que tiverem acesso, tratando-os exclusivamente para a execução deste instrumento, nos termos da Lei nº 13.709/2018 (LGPD).',
+    y, L, W);
+
+  // ── CLÁUSULA 8ª ───────────────────────────────────────────────────────────
+  y = secao(doc, 'CLÁUSULA OITAVA – DISPOSIÇÕES GERAIS E FORO', y, L);
+  for (const p of [
+    '8.1. Este contrato é celebrado em caráter irrevogável e irretratável quanto aos créditos nele discriminados, obrigando as partes e seus sucessores.',
+    '8.2. A eventual nulidade de qualquer cláusula não compromete a validade das demais.',
+    '8.3. As partes elegem a assinatura digital ou eletrônica como equivalente à assinatura manuscrita, nos termos da Lei nº 14.063/2020.',
+    `8.4. As partes elegem o foro da ${EMPRESA.foro} para dirimir quaisquer questões oriundas deste contrato.`,
+  ]) { y = paragrafo(doc, p, y, L, W); }
+
+  // ── ASSINATURAS ───────────────────────────────────────────────────────────
+  if (y > 190) { doc.addPage(); y = 22; }
+  y += 10;
+  doc.setDrawColor(180, 190, 210);
+  doc.setLineWidth(0.3);
+  doc.line(L, y, 210 - L, y);
+  y += 8;
+  doc.setFontSize(8.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(60, 60, 80);
+  doc.text(`Imperatriz – MA, ${dataAtualPorExtenso()}`, L, y);
+  y += 18;
+
+  doc.line(L, y, L + 78, y);
+  doc.line(112, y, 112 + 78, y);
+  y += 6;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(15, 23, 42);
+  doc.text(comitenteNome, L, y, { maxWidth: 78 });
+  doc.text(EMPRESA.razaoSocial, 112, y, { maxWidth: 78 });
+  y += 5 + (linhasNome(doc, [comitenteNome, EMPRESA.razaoSocial], 78) - 1) * 3.5;
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(110, 110, 130);
+  doc.text(`CPF/CNPJ: ${formatarCpfCnpj(operacao.fornecedorCpfCnpj ?? '—')}`, L, y);
+  doc.text(`CNPJ: ${EMPRESA.cnpj}`, 112, y);
+  y += 5;
+  doc.text('COMITENTE', L, y);
+  doc.text('COMISSÁRIA', 112, y);
+  y += 16;
+
+  if (y + 30 > 265) { doc.addPage(); y = 22; }
+  doc.setTextColor(100, 100, 120);
+  doc.setFontSize(7.5);
+  doc.text('Testemunha 1:', L, y);
+  doc.text('Testemunha 2:', 112, y);
+  y += 5;
+  doc.line(L, y, L + 78, y);
+  doc.line(112, y, 112 + 78, y);
+  y += 5;
+  doc.text('Nome: _________________________________', L, y);
+  doc.text('Nome: _________________________________', 112, y);
+  y += 5;
+  doc.text('CPF: __________________________________', L, y);
+  doc.text('CPF: __________________________________', 112, y);
+
+  // ── RODAPÉ ────────────────────────────────────────────────────────────────
+  const totalPags = doc.getNumberOfPages();
+  for (let i = 1; i <= totalPags; i++) {
+    doc.setPage(i);
+    doc.setFillColor(15, 23, 42);
+    doc.rect(0, 284, 210, 13, 'F');
+    doc.setFontSize(6.5);
+    doc.setTextColor(160, 175, 210);
+    doc.text(
+      `${EMPRESA.razaoSocial}  ·  CNPJ ${EMPRESA.cnpj}  ·  ${EMPRESA.endereco}, ${EMPRESA.cidade}  ·  ${EMPRESA.email}`,
+      105, 289, { align: 'center' });
+    doc.text(
+      `Operação Nº ${operacao.numero} — Contrato de Comissão  —  Página ${i} de ${totalPags}`,
       105, 294, { align: 'center' });
   }
 

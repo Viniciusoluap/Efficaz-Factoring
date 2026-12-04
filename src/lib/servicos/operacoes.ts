@@ -110,6 +110,7 @@ export async function criarOperacao(body: any): Promise<Resposta> {
               clienteId: clienteId || null,
               fornecedorId: fornecedorId || null,
               observacoes: observacoes || null,
+              modeloContrato: 2, // contratos com sigilo (comissão mercantil)
             },
           });
           const data = titulos.map((t: any, i: number) => montarTitulo(t, i, op.id));
