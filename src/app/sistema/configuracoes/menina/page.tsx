@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import {
   Sparkles, Save, AlertCircle, CheckCircle, KeyRound, Cpu, Phone, Plus, Trash2, MessageSquareText,
-  BarChart3, History, ArrowLeft, Loader2, PlugZap,
+  BarChart3, History, ArrowLeft, Loader2, PlugZap, Smartphone, RefreshCw, Unplug, Users, Copy, ShieldAlert,
 } from 'lucide-react';
 import { formatarDataHoraBR } from '@/lib/datas';
 
@@ -30,6 +30,11 @@ function formatarTelefone(e164: string) {
   return e164;
 }
 
+const pick = (c: any) => ({
+  whatsappStatus: c.whatsappStatus, whatsappNumero: c.whatsappNumero, whatsappQr: c.whatsappQr,
+  whatsappGrupos: c.whatsappGrupos, ponteOnline: c.ponteOnline, ponteConfigurada: c.ponteConfigurada,
+});
+
 export default function MeninaConfigPage() {
   const { data: session } = useSession();
   const perfil = (session?.user as any)?.perfil;
@@ -43,6 +48,9 @@ export default function MeninaConfigPage() {
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
   const [teste, setTeste] = useState<{ ok: boolean; texto: string } | null>(null);
   const [testando, setTestando] = useState(false);
+  const [grupos, setGrupos] = useState<{ jid: string; nome: string }[]>([]);
+  const [tokenNovo, setTokenNovo] = useState('');
+  const [aviso, setAviso] = useState('');
 
   const carregar = useCallback(async () => {
     try {
@@ -53,6 +61,7 @@ export default function MeninaConfigPage() {
       const c = d.config;
       setForm({ ativa: c.ativa, modelo: c.modelo, esforco: c.esforco, textoExterno: c.textoExterno });
       setPrecos(c.precos);
+      setGrupos(d.grupos.map((g: any) => ({ jid: g.jid, nome: g.nome })));
       const admin = d.contatos.filter((x: any) => x.papel === 'ADMIN');
       const ops = d.contatos.filter((x: any) => x.papel !== 'ADMIN');
       setContatos([
@@ -65,6 +74,22 @@ export default function MeninaConfigPage() {
   }, []);
 
   useEffect(() => { carregar(); }, [carregar]);
+
+  // Enquanto o WhatsApp não conecta, atualiza o status (QR) a cada 5 s
+  const statusWa = dados?.config?.whatsappStatus;
+  const ponteOnline = dados?.config?.ponteOnline;
+  useEffect(() => {
+    if (!dados || (statusWa === 'conectado' && ponteOnline)) return;
+    const t = setInterval(async () => {
+      try {
+        const r = await fetch('/api/menina/config');
+        if (!r.ok) return;
+        const d = await r.json();
+        setDados((old: any) => ({ ...old, config: { ...old.config, ...pick(d.config) } }));
+      } catch {}
+    }, 5000);
+    return () => clearInterval(t);
+  }, [dados, statusWa, ponteOnline]);
 
   if (perfil && perfil !== 'ADMIN') {
     return <div className="max-w-2xl bg-white rounded-2xl p-6 border border-gray-100 text-sm text-gray-600">Só o administrador configura a Menina.</div>;
@@ -92,7 +117,7 @@ export default function MeninaConfigPage() {
       const r = await fetch('/api/menina/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, precos, contatos, anthropicApiKey: chave, ...extra }),
+        body: JSON.stringify({ ...form, precos, contatos, grupos, anthropicApiKey: chave, ...extra }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d?.error || `Erro ${r.status}`);
@@ -104,6 +129,19 @@ export default function MeninaConfigPage() {
     } finally {
       setSalvando(false);
     }
+  };
+
+  const gerarToken = async () => {
+    if (cfg.ponteConfigurada && !confirm('Gerar um token novo? O serviço do WhatsApp para de funcionar até você colar o token novo no Railway.')) return;
+    const r = await fetch('/api/menina/token', { method: 'POST' });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) { setTokenNovo(d.token); await carregar(); } else setAviso(d?.error || 'Erro ao gerar token.');
+  };
+
+  const comando = async (tipo: 'desconectar' | 'atualizar_grupos') => {
+    if (tipo === 'desconectar' && !confirm('Desconectar o WhatsApp da Menina? Será preciso escanear o QR de novo.')) return;
+    const r = await fetch('/api/menina/comando', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tipo }) });
+    setAviso(r.ok ? (tipo === 'desconectar' ? 'Pedido enviado. Em até 20 segundos o WhatsApp desconecta e aparece um QR novo.' : 'Pedido enviado. A lista de grupos atualiza em até 20 segundos.') : 'Erro ao enviar o pedido.');
   };
 
   const testar = async () => {
@@ -230,12 +268,86 @@ export default function MeninaConfigPage() {
         </div>
       </div>
 
+      {/* WhatsApp */}
+      <div className={card}>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-semibold text-gray-700 flex items-center gap-2"><Smartphone className="w-4 h-4" /> WhatsApp</h2>
+          {!cfg.ponteConfigurada ? <span className="text-xs bg-gray-100 text-gray-500 font-semibold px-3 py-1 rounded-full border border-gray-200">Não configurado</span>
+            : !cfg.ponteOnline ? <span className="text-xs bg-red-50 text-red-600 font-semibold px-3 py-1 rounded-full border border-red-200">Serviço fora do ar</span>
+            : cfg.whatsappStatus === 'conectado' ? <span className="text-xs bg-green-50 text-green-700 font-semibold px-3 py-1 rounded-full border border-green-200">Conectado {cfg.whatsappNumero ? formatarTelefone(cfg.whatsappNumero) : ''}</span>
+            : cfg.whatsappStatus === 'qr' ? <span className="text-xs bg-amber-50 text-amber-700 font-semibold px-3 py-1 rounded-full border border-amber-200">Aguardando QR</span>
+            : <span className="text-xs bg-gray-100 text-gray-600 font-semibold px-3 py-1 rounded-full border border-gray-200">Desconectado</span>}
+        </div>
+
+        <div className="flex gap-2 bg-amber-50 border border-amber-100 rounded-xl px-3 py-2.5 text-xs text-amber-800">
+          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>O WhatsApp Web não é a API oficial. Use um <strong>chip só para a Menina</strong> e não mande mensagens em massa para quem não salvou o número — isso pode bloquear o número.</span>
+        </div>
+
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-gray-600">1. Token da ponte</p>
+          <p className="text-xs text-gray-500">
+            O serviço do WhatsApp roda no Railway e usa este token para falar com o sistema.
+            {cfg.ponteConfigurada ? ' Já existe um token salvo; gere outro só se precisar trocar.' : ''}
+          </p>
+          {tokenNovo ? (
+            <div className="bg-blue-50 border border-blue-100 rounded-xl p-3 space-y-2">
+              <p className="text-xs text-blue-800 font-semibold">Copie agora e cole no Railway em PONTE_TOKEN — ele não aparece de novo.</p>
+              <div className="flex gap-2">
+                <input readOnly value={tokenNovo} className="flex-1 min-w-0 px-2 py-1.5 border border-blue-200 rounded-lg text-xs font-mono bg-white" onFocus={e => e.target.select()} />
+                <button type="button" onClick={() => navigator.clipboard?.writeText(tokenNovo).then(() => setAviso('Token copiado.'))}
+                  className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium flex items-center gap-1"><Copy className="w-3.5 h-3.5" /> Copiar</button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" onClick={gerarToken} className="flex items-center gap-2 border border-gray-200 text-gray-700 hover:bg-gray-50 font-medium px-4 py-2 rounded-xl text-sm">
+              <KeyRound className="w-4 h-4" /> {cfg.ponteConfigurada ? 'Gerar token novo' : 'Gerar token'}
+            </button>
+          )}
+        </div>
+
+        {cfg.ponteConfigurada && cfg.ponteOnline && cfg.whatsappStatus === 'qr' && cfg.whatsappQr && (
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-gray-600">2. Conectar o número da Menina</p>
+            <p className="text-xs text-gray-500">No celular do chip da Menina: WhatsApp › Configurações › Dispositivos conectados › Conectar dispositivo, e aponte para o QR.</p>
+            <img src={cfg.whatsappQr} alt="QR code do WhatsApp" className="w-56 h-56 border border-gray-200 rounded-xl" />
+          </div>
+        )}
+        {cfg.ponteConfigurada && !cfg.ponteOnline && (
+          <p className="text-xs text-gray-500">O serviço do Railway ainda não deu sinal. Depois de publicado com o token, o QR aparece aqui em até 20 segundos.</p>
+        )}
+
+        {cfg.whatsappStatus === 'conectado' && cfg.ponteOnline && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold text-gray-600 flex items-center gap-1"><Users className="w-3.5 h-3.5" /> Grupos que a Menina acompanha</p>
+              <button type="button" onClick={() => comando('atualizar_grupos')} className="text-xs text-blue-600 flex items-center gap-1"><RefreshCw className="w-3.5 h-3.5" /> Atualizar</button>
+            </div>
+            <p className="text-xs text-gray-500">Nos grupos marcados, ela lê as mensagens para ter contexto, mas só responde quando alguém da equipe a chama pelo nome ou responde a uma mensagem dela.</p>
+            {cfg.whatsappGrupos.length === 0 && <p className="text-xs text-gray-400">Nenhum grupo encontrado no número conectado.</p>}
+            {cfg.whatsappGrupos.map((g: any) => {
+              const marcado = grupos.some(x => x.jid === g.jid);
+              return (
+                <label key={g.jid} className="flex items-center gap-2 text-sm text-gray-700">
+                  <input type="checkbox" checked={marcado} onChange={() => setGrupos(gs => marcado ? gs.filter(x => x.jid !== g.jid) : [...gs, g])} />
+                  {g.nome}
+                </label>
+              );
+            })}
+            <button type="button" onClick={() => comando('desconectar')} className="flex items-center gap-2 text-xs text-red-600 hover:text-red-700 pt-1">
+              <Unplug className="w-3.5 h-3.5" /> Desconectar WhatsApp
+            </button>
+          </div>
+        )}
+        {aviso && <p className="text-xs text-blue-700">{aviso}</p>}
+      </div>
+
       {/* Números */}
       <div className={card}>
         <h2 className="font-semibold text-gray-700 flex items-center gap-2"><Phone className="w-4 h-4" /> Números do WhatsApp</h2>
         <p className="text-xs text-gray-500">
           Só estes números podem pedir consultas e ações à Menina no WhatsApp. Qualquer outro número é tratado como contato externo
-          e recebe apenas a apresentação da empresa (texto abaixo). A conexão do WhatsApp chega na próxima etapa.
+          e recebe apenas a apresentação da empresa (texto abaixo).
         </p>
         <div>
           <p className="text-xs font-semibold text-gray-600 mb-1">Administrador</p>

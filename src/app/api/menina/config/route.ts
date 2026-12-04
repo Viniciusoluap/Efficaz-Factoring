@@ -117,9 +117,24 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // Grupos acompanhados: lista completa dos marcados no painel
+  let grupos: { jid: string; nome: string }[] | null = null;
+  if (Array.isArray(body.grupos)) {
+    grupos = body.grupos
+      .filter((g: any) => typeof g?.jid === 'string' && g.jid.endsWith('@g.us'))
+      .slice(0, 50)
+      .map((g: any) => ({ jid: g.jid, nome: String(g.nome ?? g.jid).slice(0, 120) }));
+  }
+
   await lerConfig(); // garante a linha padrão
   await prisma.$transaction(async tx => {
     if (Object.keys(data).length) await tx.meninaConfig.update({ where: { id: 'default' }, data });
+    if (grupos) {
+      await tx.meninaGrupo.deleteMany({ where: { jid: { notIn: grupos.map(g => g.jid) } } });
+      for (const g of grupos) {
+        await tx.meninaGrupo.upsert({ where: { jid: g.jid }, update: { nome: g.nome, ativo: true }, create: { jid: g.jid, nome: g.nome } });
+      }
+    }
     if (contatos) {
       await tx.meninaContato.deleteMany({});
       if (contatos.length) await tx.meninaContato.createMany({ data: contatos });
