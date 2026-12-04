@@ -297,3 +297,152 @@ model Configuracao {
 
   @@map("configuracoes")
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Menina — assistente de IA interna
+// ─────────────────────────────────────────────────────────────────────────────
+
+model MeninaConfig {
+  id                   String   @id @default("default")
+  ativa                Boolean  @default(false)
+  modelo               String   @default("claude-opus-5-5")
+  esforco              String   @default("medium")
+  // Preço por milhão de tokens por modelo (editável no painel): { "<modelo>": { entrada, saida, cacheLeitura, cacheEscrita } }
+  precos               Json?
+  // Segredos: nunca devolvidos ao navegador
+  anthropicApiKey      String?
+  transcricaoProvedor  String   @default("groq")
+  transcricaoApiKey    String?
+  ponteTokenHash       String?
+  ponteUrl             String?
+  // WhatsApp (status informado pela ponte do Railway)
+  whatsappStatus       String?
+  whatsappNumero       String?
+  whatsappQr           String?  @db.Text
+  whatsappAtualizadoEm DateTime?
+  textoExterno         String?  @db.Text
+  lembreteHorarios     String   @default("08:00,14:00")
+  lembreteDias         String   @default("0,1,3")
+  lembreteDestino      String   @default("ADMIN,OPERADOR")
+  atualizadoEm         DateTime @updatedAt
+
+  @@map("menina_config")
+}
+
+// Números autorizados (admin e operadores). Qualquer outro número é contato externo.
+model MeninaContato {
+  id        String   @id @default(cuid())
+  telefone  String   @unique
+  nome      String
+  papel     String   // ADMIN | OPERADOR
+  ativo     Boolean  @default(true)
+  criadoEm  DateTime @default(now())
+
+  @@map("menina_contatos")
+}
+
+model MeninaGrupo {
+  id       String   @id @default(cuid())
+  jid      String   @unique
+  nome     String
+  ativo    Boolean  @default(true)
+  criadoEm DateTime @default(now())
+
+  @@map("menina_grupos")
+}
+
+model MeninaConversa {
+  id           String           @id @default(cuid())
+  chave        String           @unique // "sistema:<usuarioId>" | "wa:<jid>"
+  canal        String           // SISTEMA | WHATSAPP
+  titulo       String?
+  resumo       String?          @db.Text
+  criadoEm     DateTime         @default(now())
+  atualizadoEm DateTime         @updatedAt
+  mensagens    MeninaMensagem[]
+
+  @@map("menina_conversas")
+}
+
+model MeninaMensagem {
+  id         String         @id @default(cuid())
+  conversaId String
+  conversa   MeninaConversa @relation(fields: [conversaId], references: [id], onDelete: Cascade)
+  papel      String         // user | assistant
+  autor      String?        // nome/telefone de quem falou
+  tipo       String         @default("texto") // texto | imagem | audio
+  texto      String         @db.Text
+  midiaUrl   String?
+  criadoEm   DateTime       @default(now())
+
+  @@index([conversaId, criadoEm])
+  @@map("menina_mensagens")
+}
+
+model MeninaMemoria {
+  id       String   @id @default(cuid())
+  escopo   String   // GERAL | PESSOA | CLIENTE | FORNECEDOR
+  chave    String?  // telefone, nome do cliente etc.
+  fato     String   @db.Text
+  origem   String?
+  criadoEm DateTime @default(now())
+
+  @@index([escopo, chave])
+  @@map("menina_memorias")
+}
+
+// Ação de escrita aguardando o "SIM" de quem pediu
+model MeninaPendencia {
+  id            String   @id @default(cuid())
+  conversaChave String
+  solicitante   String
+  acao          String
+  parametros    Json
+  resumo        String   @db.Text
+  status        String   @default("AGUARDANDO") // AGUARDANDO | EXECUTADA | CANCELADA | EXPIRADA
+  expiraEm      DateTime
+  criadoEm      DateTime @default(now())
+
+  @@index([conversaChave, status])
+  @@map("menina_pendencias")
+}
+
+// Registro de tudo que a Menina executou
+model MeninaAcao {
+  id          String   @id @default(cuid())
+  ferramenta  String
+  solicitante String
+  canal       String
+  parametros  Json
+  resultado   Json?
+  sucesso     Boolean  @default(true)
+  criadoEm    DateTime @default(now())
+
+  @@index([criadoEm])
+  @@map("menina_acoes")
+}
+
+// Consumo de tokens por turno de conversa (para custo e estimativa)
+model MeninaConsumo {
+  id            String   @id @default(cuid())
+  modelo        String
+  entrada       Int      @default(0)
+  saida         Int      @default(0)
+  cacheLeitura  Int      @default(0)
+  cacheEscrita  Int      @default(0)
+  custoUsd      Decimal  @default(0) @db.Decimal(12, 6)
+  conversaChave String?
+  criadoEm      DateTime @default(now())
+
+  @@index([criadoEm])
+  @@map("menina_consumo")
+}
+
+// Avisos já enviados (para não repetir o mesmo lembrete no mesmo dia)
+model MeninaAviso {
+  id       String   @id @default(cuid())
+  chave    String   @unique // ex.: "vencido:<tituloId>:2026-12-04"
+  criadoEm DateTime @default(now())
+
+  @@map("menina_avisos")
+}

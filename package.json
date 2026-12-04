@@ -9,10 +9,11 @@
     "lint": "next lint",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "test": "tsx --tsconfig ./tsconfig.json tests/hp12c.test.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.91.1",
+    "@anthropic-ai/sdk": "^1.17.0",
     "@hookform/resolvers": "^3.9.0",
     "@prisma/client": "^5.16.1",
     "@vercel/blob": "^2.3.3",

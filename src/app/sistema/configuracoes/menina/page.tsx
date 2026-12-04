@@ -1,0 +1,361 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useSession } from 'next-auth/react';
+import {
+  Sparkles, Save, AlertCircle, CheckCircle, KeyRound, Cpu, Phone, Plus, Trash2, MessageSquareText,
+  BarChart3, History, ArrowLeft, Loader2, PlugZap,
+} from 'lucide-react';
+import { formatarDataHoraBR } from '@/lib/datas';
+
+interface Preco { entrada: number; saida: number; cacheLeitura: number; cacheEscrita: number }
+interface Contato { telefone: string; nome: string; papel: 'ADMIN' | 'OPERADOR' }
+
+const inputCls = 'w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-400 bg-gray-50 focus:bg-white transition-all';
+const card = 'bg-white rounded-2xl p-5 md:p-6 border border-gray-100 shadow-sm space-y-4';
+const usd = (v: number, casas = 2) => `US$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })}`;
+const ESFORCO_LABEL: Record<string, string> = { low: 'Baixo — mais rápido e barato', medium: 'Médio — recomendado', high: 'Alto — pensa mais (mais lento e caro)' };
+const FERRAMENTA_LABEL: Record<string, string> = {
+  buscar_titulos: 'Buscou títulos', ver_titulo: 'Consultou título', ver_operacao: 'Consultou operação',
+  listar_operacoes: 'Listou operações', vencimentos: 'Consultou vencimentos', resumo_periodo: 'Resumo do período',
+  ver_cliente: 'Consultou cliente', ver_fornecedor: 'Consultou fornecedor', simular_operacao: 'Simulou operação',
+  simular_prorrogacao: 'Simulou prorrogação', calcular_d2: 'Calculou D+2', dias_uteis: 'Contou dias úteis', calculadora: 'Calculadora HP 12C',
+};
+
+function formatarTelefone(e164: string) {
+  const d = e164.replace(/\D/g, '');
+  if (d.startsWith('55') && d.length === 13) return `(${d.slice(2, 4)}) ${d.slice(4, 9)}-${d.slice(9)}`;
+  if (d.startsWith('55') && d.length === 12) return `(${d.slice(2, 4)}) ${d.slice(4, 8)}-${d.slice(8)}`;
+  return e164;
+}
+
+export default function MeninaConfigPage() {
+  const { data: session } = useSession();
+  const perfil = (session?.user as any)?.perfil;
+  const [dados, setDados] = useState<any>(null);
+  const [erroCarga, setErroCarga] = useState('');
+  const [form, setForm] = useState<any>(null);
+  const [precos, setPrecos] = useState<Record<string, Preco>>({});
+  const [contatos, setContatos] = useState<Contato[]>([]);
+  const [chave, setChave] = useState('');
+  const [salvando, setSalvando] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
+  const [teste, setTeste] = useState<{ ok: boolean; texto: string } | null>(null);
+  const [testando, setTestando] = useState(false);
+
+  const carregar = useCallback(async () => {
+    try {
+      const r = await fetch('/api/menina/config');
+      const d = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(d?.error || `Erro ${r.status}`);
+      setDados(d);
+      const c = d.config;
+      setForm({ ativa: c.ativa, modelo: c.modelo, esforco: c.esforco, textoExterno: c.textoExterno });
+      setPrecos(c.precos);
+      const admin = d.contatos.filter((x: any) => x.papel === 'ADMIN');
+      const ops = d.contatos.filter((x: any) => x.papel !== 'ADMIN');
+      setContatos([
+        admin[0] ? { telefone: formatarTelefone(admin[0].telefone), nome: admin[0].nome, papel: 'ADMIN' } : { telefone: '', nome: '', papel: 'ADMIN' },
+        ...ops.map((o: any) => ({ telefone: formatarTelefone(o.telefone), nome: o.nome, papel: 'OPERADOR' as const })),
+      ]);
+    } catch (e) {
+      setErroCarga(e instanceof Error ? e.message : 'Erro ao carregar.');
+    }
+  }, []);
+
+  useEffect(() => { carregar(); }, [carregar]);
+
+  if (perfil && perfil !== 'ADMIN') {
+    return <div className="max-w-2xl bg-white rounded-2xl p-6 border border-gray-100 text-sm text-gray-600">Só o administrador configura a Menina.</div>;
+  }
+  if (erroCarga) {
+    return <div className="max-w-2xl bg-red-50 border border-red-200 rounded-2xl p-4 text-sm text-red-700">{erroCarga}</div>;
+  }
+  if (!dados || !form) {
+    return <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 text-gray-300 animate-spin" /></div>;
+  }
+
+  const cfg = dados.config;
+  const motores: { id: string; nome: string; descricao: string }[] = cfg.motores;
+  const estimativas: Record<string, { porMensagemUsd: number; mensalUsd: number }> =
+    Object.fromEntries(dados.consumo.estimativa.motores.map((m: any) => [m.modelo, m]));
+  const set = (k: string, v: unknown) => setForm((f: any) => ({ ...f, [k]: v }));
+  const operadores = contatos.filter(c => c.papel === 'OPERADOR');
+  const admin = contatos.find(c => c.papel === 'ADMIN')!;
+  const setContato = (idx: number, campo: 'nome' | 'telefone', v: string) =>
+    setContatos(cs => cs.map((c, i) => (i === idx ? { ...c, [campo]: v } : c)));
+
+  const salvar = async (extra: Record<string, unknown> = {}) => {
+    setSalvando(true); setMsg(null);
+    try {
+      const r = await fetch('/api/menina/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...form, precos, contatos, anthropicApiKey: chave, ...extra }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d?.error || `Erro ${r.status}`);
+      setChave('');
+      setMsg({ ok: true, texto: 'Configurações da Menina salvas.' });
+      await carregar();
+    } catch (e) {
+      setMsg({ ok: false, texto: e instanceof Error ? e.message : 'Erro ao salvar.' });
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  const testar = async () => {
+    setTestando(true); setTeste(null);
+    try {
+      const r = await fetch('/api/menina/testar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ anthropicApiKey: chave, modelo: form.modelo }),
+      });
+      const d = await r.json().catch(() => ({}));
+      setTeste({ ok: !!d.ok, texto: d.ok ? d.mensagem : d.error || `Erro ${r.status}` });
+    } catch {
+      setTeste({ ok: false, texto: 'Erro de rede.' });
+    } finally {
+      setTestando(false);
+    }
+  };
+
+  return (
+    <div className="max-w-3xl space-y-5">
+      <Link href="/sistema/configuracoes" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700">
+        <ArrowLeft className="w-4 h-4" /> Configurações
+      </Link>
+
+      {/* Liga/desliga */}
+      <div className={`${card} !space-y-0 flex items-center gap-4`}>
+        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center shrink-0">
+          <Sparkles className="w-6 h-6 text-white" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="font-semibold text-gray-800">Menina</p>
+          <p className="text-xs text-gray-500">
+            {form.ativa ? 'Ligada — admin e operadores podem conversar com ela pelo botão "Menina" no sistema.' : 'Desligada — ninguém consegue conversar com ela.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => set('ativa', !form.ativa)}
+          className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${form.ativa ? 'bg-green-500' : 'bg-gray-300'}`}
+          aria-label="Ligar ou desligar a Menina"
+        >
+          <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${form.ativa ? 'translate-x-6' : 'translate-x-1'}`} />
+        </button>
+      </div>
+
+      {/* Chave */}
+      <div className={card}>
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold text-gray-700 flex items-center gap-2"><KeyRound className="w-4 h-4" /> Chave da API do Claude</h2>
+          {cfg.anthropicConfigurada
+            ? <span className="text-xs bg-green-50 text-green-700 font-semibold px-3 py-1 rounded-full border border-green-200">Salva</span>
+            : <span className="text-xs bg-gray-100 text-gray-500 font-semibold px-3 py-1 rounded-full border border-gray-200">Não cadastrada</span>}
+        </div>
+        <p className="text-xs text-gray-500">
+          Crie em <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer" className="text-blue-600 underline">console.anthropic.com › API Keys</a> e cole aqui.
+          Depois de salva, a chave não aparece mais na tela.
+        </p>
+        <input
+          type="password"
+          className={inputCls}
+          value={chave}
+          onChange={e => setChave(e.target.value)}
+          placeholder={cfg.anthropicConfigurada ? '•••••• salva (deixe em branco para manter)' : 'sk-ant-…'}
+          autoComplete="new-password"
+        />
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" onClick={testar} disabled={testando || (!chave && !cfg.anthropicConfigurada)}
+            className="flex items-center gap-2 border border-gray-200 text-gray-700 hover:bg-gray-50 font-medium px-4 py-2 rounded-xl text-sm disabled:opacity-50">
+            {testando ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlugZap className="w-4 h-4" />} Testar
+          </button>
+          {teste && <span className={`text-xs ${teste.ok ? 'text-green-700' : 'text-red-600'}`}>{teste.texto}</span>}
+        </div>
+      </div>
+
+      {/* Motor */}
+      <div className={card}>
+        <h2 className="font-semibold text-gray-700 flex items-center gap-2"><Cpu className="w-4 h-4" /> Motor (modelo do Claude)</h2>
+        <p className="text-xs text-gray-500">
+          Pode trocar quando quiser. Preço em dólar por milhão de tokens (editável). Estimativa mensal: {dados.consumo.estimativa.base}
+          {' '}— cerca de {dados.consumo.estimativa.mensagensPorDia} mensagens/dia.
+        </p>
+        <div className="space-y-3">
+          {motores.map(m => {
+            const p = precos[m.id];
+            const est = estimativas[m.id];
+            const sel = form.modelo === m.id;
+            return (
+              <div key={m.id} className={`rounded-xl border p-3 ${sel ? 'border-blue-400 bg-blue-50/40' : 'border-gray-200'}`}>
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input type="radio" name="modelo" checked={sel} onChange={() => set('modelo', m.id)} className="mt-1" />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                      <p className="text-sm font-semibold text-gray-800">{m.nome}</p>
+                      {est && <p className="text-xs text-gray-600">≈ <strong>{usd(est.mensalUsd)}</strong>/mês · {usd(est.porMensagemUsd, 4)}/mensagem</p>}
+                    </div>
+                    <p className="text-xs text-gray-500">{m.descricao}</p>
+                  </div>
+                </label>
+                {p && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2 pl-7">
+                    {([['entrada', 'Entrada'], ['saida', 'Saída'], ['cacheLeitura', 'Cache (leitura)'], ['cacheEscrita', 'Cache (escrita)']] as const).map(([k, label]) => (
+                      <label key={k} className="text-[11px] text-gray-500">
+                        {label}
+                        <input
+                          inputMode="decimal"
+                          className="w-full mt-0.5 px-2 py-1.5 border border-gray-200 rounded-lg text-xs bg-white"
+                          value={String(p[k])}
+                          onChange={e => setPrecos(ps => ({ ...ps, [m.id]: { ...ps[m.id], [k]: e.target.value as any } }))}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 mb-1">Esforço de raciocínio</label>
+          <select className={inputCls} value={form.esforco} onChange={e => set('esforco', e.target.value)}>
+            {Object.entries(ESFORCO_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </div>
+      </div>
+
+      {/* Números */}
+      <div className={card}>
+        <h2 className="font-semibold text-gray-700 flex items-center gap-2"><Phone className="w-4 h-4" /> Números do WhatsApp</h2>
+        <p className="text-xs text-gray-500">
+          Só estes números podem pedir consultas e ações à Menina no WhatsApp. Qualquer outro número é tratado como contato externo
+          e recebe apenas a apresentação da empresa (texto abaixo). A conexão do WhatsApp chega na próxima etapa.
+        </p>
+        <div>
+          <p className="text-xs font-semibold text-gray-600 mb-1">Administrador</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input className={inputCls} placeholder="Nome" value={admin.nome} onChange={e => setContato(contatos.indexOf(admin), 'nome', e.target.value)} />
+            <input className={inputCls} placeholder="(99) 98139-2210" inputMode="tel" value={admin.telefone} onChange={e => setContato(contatos.indexOf(admin), 'telefone', e.target.value)} />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-gray-600">Operadores</p>
+          {operadores.length === 0 && <p className="text-xs text-gray-400">Nenhum operador cadastrado.</p>}
+          {operadores.map(op => {
+            const idx = contatos.indexOf(op);
+            return (
+              <div key={idx} className="flex gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1">
+                  <input className={inputCls} placeholder="Nome" value={op.nome} onChange={e => setContato(idx, 'nome', e.target.value)} />
+                  <input className={inputCls} placeholder="(99) 99999-9999" inputMode="tel" value={op.telefone} onChange={e => setContato(idx, 'telefone', e.target.value)} />
+                </div>
+                <button type="button" onClick={() => setContatos(cs => cs.filter((_, i) => i !== idx))}
+                  className="p-2.5 self-start rounded-xl text-gray-400 hover:text-red-600 hover:bg-red-50" aria-label="Remover operador">
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            );
+          })}
+          <button type="button" onClick={() => setContatos(cs => [...cs, { nome: '', telefone: '', papel: 'OPERADOR' }])}
+            className="flex items-center gap-1.5 text-sm font-medium text-blue-600 hover:text-blue-700">
+            <Plus className="w-4 h-4" /> Adicionar operador
+          </button>
+        </div>
+      </div>
+
+      {/* Texto externo */}
+      <div className={card}>
+        <h2 className="font-semibold text-gray-700 flex items-center gap-2"><MessageSquareText className="w-4 h-4" /> Resposta para contatos externos</h2>
+        <p className="text-xs text-gray-500">
+          O que a Menina responde a números não cadastrados: quem somos, o que fazemos e o que precisamos para analisar o cadastro.
+          Ela nunca passa dados do sistema para esses contatos. Revise a lista de documentos.
+        </p>
+        <textarea className={`${inputCls} min-h-[220px]`} value={form.textoExterno} onChange={e => set('textoExterno', e.target.value)} />
+      </div>
+
+      {/* Consumo */}
+      <div className={card}>
+        <h2 className="font-semibold text-gray-700 flex items-center gap-2"><BarChart3 className="w-4 h-4" /> Consumo</h2>
+        <div className="grid grid-cols-3 gap-3">
+          {[
+            ['Hoje', usd(dados.consumo.hoje.custoUsd), `${dados.consumo.hoje.mensagens} mensagens`],
+            ['Este mês', usd(dados.consumo.mes.custoUsd), `${dados.consumo.mes.mensagens} mensagens`],
+            ['Média', usd(dados.consumo.mediaPorMensagemUsd, 4), 'por mensagem'],
+          ].map(([t, v, s]) => (
+            <div key={t} className="bg-gray-50 rounded-xl p-3">
+              <p className="text-[11px] text-gray-500">{t}</p>
+              <p className="text-base font-bold text-gray-800">{v}</p>
+              <p className="text-[11px] text-gray-400">{s}</p>
+            </div>
+          ))}
+        </div>
+        {dados.consumo.porModelo.length > 0 && (
+          <div className="text-xs text-gray-600 space-y-1">
+            {dados.consumo.porModelo.map((p: any) => (
+              <div key={p.modelo} className="flex justify-between border-b border-gray-50 py-1">
+                <span>{motores.find(m => m.id === p.modelo)?.nome ?? p.modelo}</span>
+                <span>{p.mensagens} msg · {usd(p.custoUsd)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="text-[11px] text-gray-400">Custo calculado com o uso de tokens informado pela Anthropic e a tabela de preços acima. A fatura oficial fica no console da Anthropic.</p>
+      </div>
+
+      {/* Histórico */}
+      <div className={card}>
+        <h2 className="font-semibold text-gray-700 flex items-center gap-2"><History className="w-4 h-4" /> Registro de ações</h2>
+        {dados.acoes.length === 0 ? (
+          <p className="text-xs text-gray-400">Nada registrado ainda.</p>
+        ) : (
+          <div className="divide-y divide-gray-50">
+            {dados.acoes.map((a: any) => (
+              <div key={a.id} className="py-2 flex items-start justify-between gap-3 text-xs">
+                <div className="min-w-0">
+                  <p className="text-gray-700">
+                    <span className={a.sucesso ? '' : 'text-red-600'}>{FERRAMENTA_LABEL[a.ferramenta] ?? a.ferramenta}</span>
+                    <span className="text-gray-400"> · {a.solicitante} · {a.canal === 'SISTEMA' ? 'sistema' : 'WhatsApp'}</span>
+                  </p>
+                  <p className="text-gray-400 truncate">{JSON.stringify(a.parametros)}</p>
+                </div>
+                <span className="text-gray-400 shrink-0">{formatarDataHoraBR(a.criadoEm, ' ')}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {dados.conversas.length > 0 && (
+          <div className="pt-2">
+            <p className="text-xs font-semibold text-gray-600 mb-1">Conversas recentes</p>
+            {dados.conversas.map((c: any) => (
+              <div key={c.id} className="flex justify-between text-xs text-gray-600 py-1">
+                <span>{c.titulo ?? c.chave} <span className="text-gray-400">· {c.canal === 'SISTEMA' ? 'sistema' : 'WhatsApp'} · {c._count.mensagens} mensagens</span></span>
+                <span className="text-gray-400">{formatarDataHoraBR(c.atualizadoEm, ' ')}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Salvar (fixo no rodapé, bom no iPhone) */}
+      <div className="sticky bottom-0 z-30 -mx-4 md:mx-0 bg-white/95 backdrop-blur border-t md:border border-gray-100 md:rounded-2xl px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:pb-3">
+        <div className="flex flex-wrap items-center gap-3 pr-28 md:pr-0">
+          <button type="button" onClick={() => salvar()} disabled={salvando}
+            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-xl text-sm shadow-sm disabled:opacity-60">
+            {salvando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Salvar
+          </button>
+          {msg && (
+            <span className={`flex items-center gap-1.5 text-sm ${msg.ok ? 'text-green-600' : 'text-red-600'}`}>
+              {msg.ok ? <CheckCircle className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />} {msg.texto}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
