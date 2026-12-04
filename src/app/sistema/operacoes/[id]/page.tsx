@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma';
-import { formatarMoeda, calcularDataD2 } from '@/lib/calculos';
-import { format, differenceInDays } from 'date-fns';
+import { formatarMoeda, impostoDoTitulo } from '@/lib/calculos';
+import { format } from 'date-fns';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, Layers } from 'lucide-react';
@@ -19,28 +19,21 @@ export default async function OperacaoDetalhePage({ params }: { params: { id: st
       titulos: { orderBy: [{ dataVencimento: 'asc' }, { valor: 'asc' }] },
       documentos: { orderBy: { criadoEm: 'desc' } },
     },
-  } as any);
+  });
 
   if (!operacao) notFound();
 
   let opConfig: any = null;
   try {
-    const cfgRows = await prisma.$queryRaw<any[]>`SELECT * FROM configuracoes WHERE id = 'default'`;
+    const cfgRows = await prisma.$queryRaw<any[]>`SELECT "taxaMinimaFiscal", "aliquotaImposto" FROM configuracoes WHERE id = 'default'`;
     opConfig = cfgRows[0] ?? null;
   } catch {}
-  const opTaxaMin = Number(opConfig?.taxaMinimaFiscal ?? 0.5);
-  const opAliquota = Number(opConfig?.aliquotaImposto ?? 38.63);
 
-  const totais = operacao.titulos.reduce(
+  // Imposto sempre recalculado com a configuração atual; cancelados ficam fora das somas
+  const fiscalPorTitulo = new Map(operacao.titulos.map(t => [t.id, impostoDoTitulo(t, opConfig)]));
+  const totais = operacao.titulos.filter(t => t.status !== 'CANCELADO').reduce(
     (acc, t) => {
-      let impostoT = 0;
-      try {
-        const d2 = calcularDataD2(new Date(t.dataVencimento));
-        const prazo = differenceInDays(d2, new Date(t.dataEmissao));
-        const baseEsp = Math.max(0, ((Number(t.valor) * (opTaxaMin / 100)) / 30) * prazo);
-        const impostoCalc = baseEsp * opAliquota / 100;
-        impostoT = Math.min(impostoCalc, Math.max(0, Number(t.spreadBruto)));
-      } catch {}
+      const impostoT = fiscalPorTitulo.get(t.id)!.imposto;
       return {
         valor: acc.valor + Number(t.valor),
         encargo: acc.encargo + Number(t.encargo),
@@ -144,8 +137,8 @@ export default async function OperacaoDetalhePage({ params }: { params: { id: st
     valorLiquidoCliente: Number(t.valorLiquidoCliente),
     custoCedente: Number(t.custoCedente),
     spreadBruto: Number(t.spreadBruto),
-    spreadLiquido: Number(t.spreadLiquido ?? 0),
-    impostoProvisao: Number(t.impostoProvisao ?? 0),
+    spreadLiquido: fiscalPorTitulo.get(t.id)!.spreadLiquido,
+    impostoProvisao: fiscalPorTitulo.get(t.id)!.imposto,
     clienteNome: operacao.cliente?.nome,
     fornecedorNome: operacao.fornecedor?.nome,
   }));

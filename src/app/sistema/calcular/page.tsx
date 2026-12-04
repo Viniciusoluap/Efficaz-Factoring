@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { calcularOperacao, calcularFiscal, formatarMoeda, formatarPorcentagem } from '@/lib/calculos';
 import { differenceInDays, format, addDays, isValid, parseISO } from 'date-fns';
 import { Calculator, TrendingUp, ArrowRight, Info, Copy, CheckCheck, CalendarClock } from 'lucide-react';
@@ -23,6 +23,11 @@ export default function CalcularPage() {
   });
   const [resultado, setResultado] = useState<ReturnType<typeof calcularOperacao> | null>(null);
   const [fiscal, setFiscal] = useState<ReturnType<typeof calcularFiscal> | null>(null);
+  // Usa a taxa mínima e a alíquota reais das Configurações
+  const [cfgFiscal, setCfgFiscal] = useState<{ taxaMinimaFiscal?: number; aliquotaImposto?: number } | null>(null);
+  useEffect(() => {
+    fetch('/api/configuracoes').then(r => (r.ok ? r.json() : null)).then(setCfgFiscal).catch(() => {});
+  }, []);
   const [erro, setErro] = useState('');
   const [copiado, setCopiado] = useState(false);
 
@@ -75,7 +80,11 @@ export default function CalcularPage() {
         dataVencimento: new Date(dataVencimento + 'T00:00:00'),
       });
       setResultado(r);
-      setFiscal(calcularFiscal(r, parseFloat(valor), r.prazoEfetivo));
+      setFiscal(calcularFiscal(
+        r, parseFloat(valor), r.prazoEfetivo,
+        cfgFiscal?.taxaMinimaFiscal != null ? Number(cfgFiscal.taxaMinimaFiscal) : undefined,
+        cfgFiscal?.aliquotaImposto != null ? Number(cfgFiscal.aliquotaImposto) : undefined,
+      ));
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Erro no cálculo.');
     }
@@ -224,7 +233,7 @@ export default function CalcularPage() {
                 { label: 'Taxa Espelho', value: formatarPorcentagem(fiscal.taxaEspelho) + '/m', cor: 'text-gray-700' },
                 { label: 'Base Espelho', value: formatarMoeda(fiscal.baseEspelho), cor: 'text-gray-700' },
                 { label: 'Lucro Espelho', value: formatarMoeda(fiscal.lucroEspelho), cor: 'text-blue-600' },
-                { label: 'Imposto (~7%)', value: formatarMoeda(fiscal.impostoProvisao), cor: 'text-red-600' },
+                { label: 'Imposto Prov.', value: formatarMoeda(fiscal.impostoProvisao), cor: 'text-red-600' },
                 { label: 'Alíquota Efetiva', value: formatarPorcentagem(fiscal.aliquotaEfetiva), cor: 'text-orange-600' },
                 { label: 'Spread Líquido', value: formatarMoeda(fiscal.spreadLiquido), cor: 'text-green-600' },
               ].map(({ label, value, cor }) => (

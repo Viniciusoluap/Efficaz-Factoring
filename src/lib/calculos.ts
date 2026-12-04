@@ -21,6 +21,10 @@
 
 import { differenceInDays, addDays } from 'date-fns';
 
+// Padrões fiscais únicos do sistema (usados quando a configuração não tem valor)
+export const TAXA_MINIMA_PADRAO = 0.5;
+export const ALIQUOTA_PADRAO = 38.63;
+
 export interface EntradaCalculo {
   valor: number;
   taxaCliente: number;       // % ao mês (ex: 3.5)
@@ -132,8 +136,8 @@ export function calcularFiscal(
   resultado: ResultadoCalculo,
   valor: number,
   prazoEfetivo: number,
-  taxaMinima: number = 0.5,
-  aliquotaImposto: number = 15
+  taxaMinima: number = TAXA_MINIMA_PADRAO,
+  aliquotaImposto: number = ALIQUOTA_PADRAO
 ): ResultadoFiscal {
   const txEspelhoDecimal = taxaMinima / 100;
   const baseEspelho = ((valor * txEspelhoDecimal) / 30) * prazoEfetivo;
@@ -157,6 +161,63 @@ export function calcularFiscal(
     impostoProvisao,
     spreadLiquido,
     aliquotaEfetiva,
+  };
+}
+
+/**
+ * Imposto de um título já gravado, recalculado com a configuração atual
+ * (regra do dono: mudança de alíquota vale também para títulos antigos).
+ * Mesma fórmula de calcularFiscal: base espelho sobre o prazo com D+2, com teto no spread bruto.
+ */
+export function impostoDoTitulo(
+  t: { valor: unknown; spreadBruto: unknown; dataEmissao: Date | string; dataVencimento: Date | string },
+  config?: { taxaMinimaFiscal?: unknown; aliquotaImposto?: unknown } | null,
+): { baseEspelho: number; imposto: number; spreadLiquido: number } {
+  const taxaMinima = Number(config?.taxaMinimaFiscal ?? TAXA_MINIMA_PADRAO);
+  const aliquota = Number(config?.aliquotaImposto ?? ALIQUOTA_PADRAO);
+  const valor = Number(t.valor) || 0;
+  const spreadBruto = Number(t.spreadBruto) || 0;
+  let prazoEfetivo = 0;
+  try {
+    const d2 = calcularDataD2(new Date(t.dataVencimento));
+    prazoEfetivo = Math.max(0, differenceInDays(d2, new Date(t.dataEmissao)));
+  } catch {}
+  const baseEspelho = ((valor * (taxaMinima / 100)) / 30) * prazoEfetivo;
+  const imposto = Math.min(arredondar((baseEspelho * aliquota) / 100), Math.max(0, spreadBruto));
+  return {
+    baseEspelho: arredondar(baseEspelho),
+    imposto: arredondar(imposto),
+    spreadLiquido: arredondar(spreadBruto - imposto),
+  };
+}
+
+/**
+ * Prorrogação: o encargo e o líquido originais ficam congelados. Cobra-se só a extensão,
+ * com a taxa nova, do D+2 do vencimento anterior até o D+2 da nova data (mínimo R$ 50).
+ * O custo do fornecedor da extensão usa dias corridos (venc. anterior → nova data), sem D+2.
+ */
+export function calcularProrrogacao(entrada: {
+  valor: number;
+  taxaCliente: number;
+  taxaFornecedor: number;
+  vencimentoAnterior: Date;
+  novoVencimento: Date;
+}) {
+  const { valor, taxaCliente, taxaFornecedor, vencimentoAnterior, novoVencimento } = entrada;
+  const d2Anterior = calcularDataD2(vencimentoAnterior);
+  const d2Novo = calcularDataD2(novoVencimento);
+  const diasCliente = Math.max(0, differenceInDays(d2Novo, d2Anterior));
+  const diasFornecedor = Math.max(0, differenceInDays(novoVencimento, vencimentoAnterior));
+  let encargo = ((valor * (taxaCliente / 100)) / 30) * diasCliente;
+  if (encargo < 50) encargo = 50;
+  const custo = ((valor * (taxaFornecedor / 100)) / 30) * diasFornecedor;
+  return {
+    diasCliente,
+    diasFornecedor,
+    dataD2Nova: d2Novo,
+    encargo: arredondar(encargo),
+    custo: arredondar(custo),
+    spread: arredondar(encargo - custo),
   };
 }
 

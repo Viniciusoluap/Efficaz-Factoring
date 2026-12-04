@@ -166,6 +166,7 @@ model Titulo {
   contrato     Contrato?
   comunicacoes Comunicacao[]
   prorrogacoes Prorrogacao[]
+  pagamentos   PagamentoTitulo[]
 
   @@map("titulos")
 }
@@ -252,9 +253,23 @@ model Prorrogacao {
   dataVencNova        DateTime
   taxaCliente         Decimal  @db.Decimal(8, 4)
   encargoProrrogacao  Decimal  @db.Decimal(15, 2)
+  // Custo do fornecedor pela extensão (dias corridos, sem D+2)
+  custoProrrogacao    Decimal  @default(0) @db.Decimal(15, 2)
   criadoEm            DateTime @default(now())
 
   @@map("prorrogacoes")
+}
+
+// Pagamentos parciais: não alteram os valores contratados, só o saldo a receber
+model PagamentoTitulo {
+  id        String   @id @default(cuid())
+  tituloId  String
+  titulo    Titulo   @relation(fields: [tituloId], references: [id], onDelete: Cascade)
+  valor     Decimal  @db.Decimal(15, 2)
+  data      DateTime @default(now())
+  criadoEm  DateTime @default(now())
+
+  @@map("pagamentos_titulo")
 }
 
 model Configuracao {

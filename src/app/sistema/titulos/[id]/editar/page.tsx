@@ -12,7 +12,9 @@ const inputCls = 'w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm f
 
 type Parte = { cpfCnpj: string; nome: string };
 
-function calcular(valor: number, taxaCliente: number, taxaFornecedor: number, dataEmissao: string, dataVencimento: string) {
+type ConfigFiscal = { taxaMinimaFiscal?: number; aliquotaImposto?: number } | null;
+
+function calcular(valor: number, taxaCliente: number, taxaFornecedor: number, dataEmissao: string, dataVencimento: string, cfg: ConfigFiscal = null) {
   if (!dataEmissao || !dataVencimento || !valor || !taxaCliente) return null;
   try {
     const resultado = calcularOperacao({
@@ -22,7 +24,12 @@ function calcular(valor: number, taxaCliente: number, taxaFornecedor: number, da
       dataEmissao: new Date(dataEmissao + 'T00:00:00'),
       dataVencimento: new Date(dataVencimento + 'T00:00:00'),
     });
-    const fiscal = calcularFiscal(resultado, valor, resultado.prazoEfetivo);
+    // Prévia com a configuração fiscal real (o servidor recalcula de novo ao salvar)
+    const fiscal = calcularFiscal(
+      resultado, valor, resultado.prazoEfetivo,
+      cfg?.taxaMinimaFiscal != null ? Number(cfg.taxaMinimaFiscal) : undefined,
+      cfg?.aliquotaImposto != null ? Number(cfg.aliquotaImposto) : undefined,
+    );
     return {
       prazo: resultado.prazo,
       prazoEfetivo: resultado.prazoEfetivo,
@@ -63,6 +70,10 @@ export default function EditarTituloPage() {
 
   type CalcResult = NonNullable<ReturnType<typeof calcular>>;
   const [calc, setCalc] = useState<CalcResult | null>(null);
+  const [cfgFiscal, setCfgFiscal] = useState<ConfigFiscal>(null);
+  useEffect(() => {
+    fetch('/api/configuracoes').then(r => (r.ok ? r.json() : null)).then(setCfgFiscal).catch(() => {});
+  }, []);
   const [partesEmitentes, setPartesEmitentes] = useState<Parte[]>([]);
   const [partesSacados, setPartesSacados] = useState<Parte[]>([]);
   const [sugestaoAberta, setSugestaoAberta] = useState<string | null>(null);
@@ -110,11 +121,18 @@ export default function EditarTituloPage() {
           Number(f.taxaFornecedor),
           f.dataEmissao,
           f.dataVencimento,
+          cfgFiscal,
         ));
       })
       .catch(() => setErro('Erro ao carregar dados do título.'))
       .finally(() => setLoadingData(false));
   }, [id]);
+
+  // Quando a configuração fiscal chega depois dos dados, refaz a prévia
+  useEffect(() => {
+    if (cfgFiscal && form.valor) recalcular();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cfgFiscal]);
 
   const recalcular = () => {
     setCalc(calcular(
@@ -123,6 +141,7 @@ export default function EditarTituloPage() {
       Number(form.taxaFornecedor),
       form.dataEmissao,
       form.dataVencimento,
+      cfgFiscal,
     ));
   };
 

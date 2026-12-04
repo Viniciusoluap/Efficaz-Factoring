@@ -1,11 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { INTERNOS, SO_ADMIN, requireRole } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { calcularOperacao, calcularFiscal } from '@/lib/calculos';
+import { calcularOperacao, calcularFiscal, impostoDoTitulo } from '@/lib/calculos';
 
 // Dates from input are YYYY-MM-DD strings. Using UTC noon prevents timezone-shift
 // when the server runs in a non-UTC locale (e.g. UTC-3 would shift midnight to prev day).
 const parseDate = (s: string) => new Date(s.includes('T') ? s : s + 'T12:00:00.000Z');
+// Aceita vírgula decimal ("3,5") e recusa texto inválido
+const parseNum = (v: unknown) => {
+  const n = parseFloat(String(v ?? '').replace(',', '.'));
+  return Number.isFinite(n) ? n : NaN;
+};
+
+async function lerConfigFiscal() {
+  try {
+    const rows = await prisma.$queryRaw<any[]>`SELECT "taxaMinimaFiscal", "aliquotaImposto" FROM configuracoes WHERE id = 'default'`;
+    return rows[0] ?? null;
+  } catch { return null; }
+}
 
 export async function GET() {
   const session = await requireRole(INTERNOS);
@@ -15,7 +27,12 @@ export async function GET() {
     orderBy: [{ dataVencimento: 'asc' }, { valor: 'asc' }],
     include: { cliente: true, fornecedor: true },
   });
-  return NextResponse.json(titulos);
+  // Imposto sempre com a configuração atual (mesma regra das telas e relatórios)
+  const config = await lerConfigFiscal();
+  return NextResponse.json(titulos.map(t => {
+    const f = impostoDoTitulo(t, config);
+    return { ...t, impostoProvisao: f.imposto, spreadLiquido: f.spreadLiquido, baseEspelho: f.baseEspelho };
+  }));
 }
 
 export async function POST(req: NextRequest) {
@@ -36,29 +53,36 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Campos obrigatórios ausentes.' }, { status: 400 });
     }
 
-    const dEmissao = parseDate(dataEmissao);
-    const dVencimento = parseDate(dataVencimento);
+    const dEmissao = parseDate(String(dataEmissao));
+    const dVencimento = parseDate(String(dataVencimento));
+    const vValor = parseNum(valor);
+    const vTaxaCliente = parseNum(taxaCliente);
+    const vTaxaFornecedor = parseNum(taxaFornecedor);
+    if (!(vValor > 0) || !(vTaxaCliente >= 0) || !(vTaxaFornecedor >= 0)
+        || isNaN(dEmissao.getTime()) || isNaN(dVencimento.getTime())) {
+      return NextResponse.json({ error: 'Valor, taxas ou datas inválidos.' }, { status: 400 });
+    }
 
-    const resultado = calcularOperacao({
-      valor: parseFloat(valor),
-      taxaCliente: parseFloat(taxaCliente),
-      taxaFornecedor: parseFloat(taxaFornecedor),
-      dataEmissao: dEmissao,
-      dataVencimento: dVencimento,
-    });
-
-    let config: any = null;
+    let resultado;
     try {
-      const rows = await prisma.$queryRaw<any[]>`SELECT * FROM configuracoes WHERE id = 'default'`;
-      config = rows[0] ?? null;
-    } catch {}
+      resultado = calcularOperacao({
+        valor: vValor,
+        taxaCliente: vTaxaCliente,
+        taxaFornecedor: vTaxaFornecedor,
+        dataEmissao: dEmissao,
+        dataVencimento: dVencimento,
+      });
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : 'Datas inválidas.' }, { status: 400 });
+    }
 
+    const config = await lerConfigFiscal();
     const fiscal = calcularFiscal(
       resultado,
-      parseFloat(valor),
+      vValor,
       resultado.prazoEfetivo,
-      Number(config?.taxaMinimaFiscal ?? 0.5),
-      Number(config?.aliquotaImposto ?? 38.63),
+      config?.taxaMinimaFiscal != null ? Number(config.taxaMinimaFiscal) : undefined,
+      config?.aliquotaImposto != null ? Number(config.aliquotaImposto) : undefined,
     );
 
     const titulo = await prisma.titulo.create({
@@ -72,9 +96,9 @@ export async function POST(req: NextRequest) {
         dataEmissao: dEmissao,
         dataVencimento: dVencimento,
         prazo: resultado.prazo,
-        valor: parseFloat(valor),
-        taxaCliente: parseFloat(taxaCliente),
-        taxaFornecedor: parseFloat(taxaFornecedor),
+        valor: vValor,
+        taxaCliente: vTaxaCliente,
+        taxaFornecedor: vTaxaFornecedor,
         encargo: resultado.encargo,
         valorLiquidoCliente: resultado.valorLiquidoCliente,
         custoCedente: resultado.custoCedente,

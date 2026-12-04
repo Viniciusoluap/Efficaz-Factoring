@@ -1,15 +1,12 @@
 import { requireRole, INTERNOS, SO_ADMIN } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
-import { getToken } from 'next-auth/jwt';
 import { prisma } from '@/lib/prisma';
 import { startOfMonth, endOfMonth } from 'date-fns';
+import { impostoDoTitulo } from '@/lib/calculos';
 
 export async function GET(req: NextRequest) {
   const session = await requireRole(INTERNOS);
   if (session instanceof NextResponse) return session;
-
-  const token = await getToken({ req });
-  if (!token) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
 
   const { searchParams } = req.nextUrl;
   const mesParam = searchParams.get('mes');
@@ -46,27 +43,30 @@ export async function GET(req: NextRequest) {
   if (fornecedorId) whereGeral.fornecedorId = fornecedorId;
   if (statusParam) whereGeral.status = statusParam;
 
+  // Cancelados aparecem na lista, mas ficam fora das somas (a menos que o filtro peça só cancelados)
+  const semCancelados = (w: any) => (statusParam ? w : { ...w, status: { not: 'CANCELADO' } });
+
   const [totaisGeral, totaisPeriodo, porTipo, titulos, clientes, fornecedores] = await Promise.all([
     prisma.titulo.aggregate({
       _sum: { valor: true, encargo: true, spreadBruto: true, impostoProvisao: true, spreadLiquido: true, valorLiquidoCliente: true, baseEspelho: true },
       _count: { id: true },
-      where: whereGeral,
+      where: semCancelados(whereGeral),
     }),
     prisma.titulo.aggregate({
       _sum: { valor: true, encargo: true, spreadBruto: true, impostoProvisao: true, spreadLiquido: true, valorLiquidoCliente: true, baseEspelho: true },
       _count: { id: true },
-      where,
+      where: semCancelados(where),
     }),
     prisma.titulo.groupBy({
       by: ['tipo'],
       _sum: { valor: true },
       _count: { id: true },
-      where,
+      where: semCancelados(where),
     }),
     prisma.titulo.findMany({
       where,
       orderBy: [{ dataVencimento: 'asc' }, { valor: 'asc' }],
-      include: { cliente: { select: { nome: true } }, fornecedor: { select: { nome: true } } },
+      include: { cliente: { select: { nome: true, cpfCnpj: true } }, fornecedor: { select: { nome: true } }, pagamentos: { select: { valor: true } } },
     }),
     prisma.cliente.findMany({ orderBy: { nome: 'asc' }, select: { id: true, nome: true } }),
     prisma.fornecedor.findMany({ orderBy: { nome: 'asc' }, select: { id: true, nome: true } }),
@@ -92,5 +92,39 @@ export async function GET(req: NextRequest) {
     }
   } catch {}
 
-  return NextResponse.json({ totaisGeral, totaisPeriodo, porTipo, titulos, clientes, fornecedores, config, totalProrrogacoes });
+  // Imposto sempre recalculado com a configuração atual (mesma função de dashboard e operação)
+  const titulosComFiscal = (titulos as any[]).map(t => {
+    const f = impostoDoTitulo(t, config);
+    const pago = (t.pagamentos ?? []).reduce((acc: number, p: any) => acc + Number(p.valor), 0);
+    return {
+      ...t, fiscalBaseEspelho: f.baseEspelho, fiscalImposto: f.imposto, fiscalSpreadLiquido: f.spreadLiquido,
+      saldo: Math.round((Number(t.valor) - pago) * 100) / 100,
+    };
+  });
+  const somarFiscal = (lista: any[]) => lista
+    .filter(t => statusParam || t.status !== 'CANCELADO')
+    .reduce((acc, t) => {
+      const f = impostoDoTitulo(t, config);
+      return {
+        baseEspelho: acc.baseEspelho + f.baseEspelho,
+        imposto: acc.imposto + f.imposto,
+        spreadLiquido: acc.spreadLiquido + f.spreadLiquido,
+      };
+    }, { baseEspelho: 0, imposto: 0, spreadLiquido: 0 });
+
+  const fiscalPeriodo = somarFiscal(titulos as any[]);
+  // Acumulado: todos os títulos dos filtros (sem o recorte de período)
+  let fiscalGeral = fiscalPeriodo;
+  try {
+    const todos = await prisma.titulo.findMany({
+      where: semCancelados(whereGeral),
+      select: { valor: true, spreadBruto: true, dataEmissao: true, dataVencimento: true, status: true },
+    });
+    fiscalGeral = somarFiscal(todos);
+  } catch {}
+
+  return NextResponse.json({
+    totaisGeral, totaisPeriodo, porTipo, titulos: titulosComFiscal, clientes, fornecedores, config,
+    totalProrrogacoes, fiscalPeriodo, fiscalGeral,
+  });
 }

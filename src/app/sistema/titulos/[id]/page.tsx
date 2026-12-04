@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { formatarMoeda, formatarCpfCnpj } from '@/lib/calculos';
+import { formatarMoeda, formatarCpfCnpj, impostoDoTitulo } from '@/lib/calculos';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { notFound } from 'next/navigation';
@@ -32,10 +32,24 @@ const tipoLabel: Record<string, string> = {
 export default async function TituloDetalhePage({ params }: { params: { id: string } }) {
   const titulo = await prisma.titulo.findUnique({
     where: { id: params.id },
-    include: { cliente: true, fornecedor: true, comunicacoes: { orderBy: { criadoEm: 'desc' } } },
+    include: {
+      cliente: true, fornecedor: true,
+      comunicacoes: { orderBy: { criadoEm: 'desc' } },
+      pagamentos: { orderBy: { data: 'asc' } },
+    },
   });
 
   if (!titulo) notFound();
+
+  // Imposto sempre com a configuração atual (mesma regra das telas e relatórios)
+  let cfgFiscal: any = null;
+  try {
+    const rows = await prisma.$queryRaw<any[]>`SELECT "taxaMinimaFiscal", "aliquotaImposto" FROM configuracoes WHERE id = 'default'`;
+    cfgFiscal = rows[0] ?? null;
+  } catch {}
+  const fiscal = impostoDoTitulo(titulo, cfgFiscal);
+  const totalPago = titulo.pagamentos.reduce((s, p) => s + Number(p.valor), 0);
+  const saldo = Math.round((Number(titulo.valor) - totalPago) * 100) / 100;
 
   const dados = {
     id: titulo.id,
@@ -56,9 +70,10 @@ export default async function TituloDetalhePage({ params }: { params: { id: stri
     valorLiquidoCliente: Number(titulo.valorLiquidoCliente),
     custoCedente: Number(titulo.custoCedente),
     spreadBruto: Number(titulo.spreadBruto),
-    spreadLiquido: Number(titulo.spreadLiquido ?? 0),
-    impostoProvisao: Number(titulo.impostoProvisao ?? 0),
+    spreadLiquido: fiscal.spreadLiquido,
+    impostoProvisao: fiscal.imposto,
     clienteNome: titulo.cliente?.nome,
+    clienteCpfCnpj: titulo.cliente?.cpfCnpj,
     clienteEmail: titulo.cliente?.email,
     clienteTelefone: titulo.cliente?.telefone ?? undefined,
     clienteEndereco: titulo.cliente?.endereco ?? undefined,
@@ -97,10 +112,11 @@ export default async function TituloDetalhePage({ params }: { params: { id: stri
             sacadoNome={titulo.sacadoNome}
             sacadoCpfCnpj={titulo.sacadoCpfCnpj}
             clienteNome={titulo.cliente?.nome}
+            clienteCpfCnpj={titulo.cliente?.cpfCnpj}
             clienteRepresentanteNome={titulo.cliente?.representanteNome ?? undefined}
             clienteRepresentanteCpf={titulo.cliente?.representanteCpf ?? undefined}
           />
-          <PagamentoParcialBtn tituloId={titulo.id} valorAtual={dados.valor} />
+          <PagamentoParcialBtn tituloId={titulo.id} valorAtual={saldo} />
         </div>
       </div>
 
@@ -179,6 +195,25 @@ export default async function TituloDetalhePage({ params }: { params: { id: stri
               ))}
             </div>
           </div>
+
+          {/* Pagamentos parciais */}
+          {titulo.pagamentos.length > 0 && (
+            <div className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm">
+              <h3 className="font-semibold text-gray-700 text-sm mb-4">Pagamentos Parciais</h3>
+              <div className="space-y-2">
+                {titulo.pagamentos.map(p => (
+                  <div key={p.id} className="flex items-center justify-between py-2 px-3 bg-gray-50 rounded-xl text-xs">
+                    <span className="text-gray-600">{format(new Date(p.data), 'dd/MM/yyyy')}</span>
+                    <span className="font-semibold text-teal-700">{formatarMoeda(Number(p.valor))}</span>
+                  </div>
+                ))}
+                <div className="flex items-center justify-between pt-2 px-3 text-sm">
+                  <span className="text-gray-500">Saldo a receber</span>
+                  <span className="font-bold text-gray-800">{formatarMoeda(saldo)}</span>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Histórico de comunicações */}
           {titulo.comunicacoes.length > 0 && (

@@ -7,7 +7,7 @@ import { formatarMoeda } from '@/lib/calculos';
 
 type Props = {
   tituloId: string;
-  valorAtual: number;
+  valorAtual: number; // saldo a receber (valor do título menos pagamentos já registrados)
   onSuccess?: () => void;
 };
 
@@ -23,7 +23,7 @@ export default function PagamentoParcialBtn({ tituloId, valorAtual, onSuccess }:
 
   const handleConfirmar = async () => {
     if (!valorPagamento || pgto <= 0) { setErro('Informe um valor válido.'); return; }
-    if (pgto >= valorAtual) { setErro('O pagamento parcial deve ser menor que o valor total.'); return; }
+    if (pgto >= valorAtual) { setErro('O pagamento parcial deve ser menor que o saldo. Para quitar, use Liquidar.'); return; }
     setLoading(true); setErro('');
     try {
       const res = await fetch(`/api/titulos/${tituloId}/pagamento-parcial`, {
@@ -67,7 +67,8 @@ export default function PagamentoParcialBtn({ tituloId, valorAtual, onSuccess }:
 
             <div className="px-6 py-5 space-y-4">
               <div className="bg-gray-50 rounded-xl p-3 text-sm text-gray-600">
-                <p><span className="font-medium">Valor atual do título:</span> {formatarMoeda(valorAtual)}</p>
+                <p><span className="font-medium">Saldo a receber:</span> {formatarMoeda(valorAtual)}</p>
+                <p className="text-xs text-gray-400 mt-1">O encargo e o líquido já contratados não mudam.</p>
               </div>
 
               <div>
@@ -83,7 +84,7 @@ export default function PagamentoParcialBtn({ tituloId, valorAtual, onSuccess }:
 
               {novoValor !== null && (
                 <div className="bg-teal-50 border border-teal-100 rounded-xl px-4 py-3 flex justify-between items-center">
-                  <span className="text-sm text-teal-700 font-medium">Novo valor do título</span>
+                  <span className="text-sm text-teal-700 font-medium">Saldo após o pagamento</span>
                   <span className="text-sm font-bold text-teal-800">{formatarMoeda(novoValor)}</span>
                 </div>
               )}
