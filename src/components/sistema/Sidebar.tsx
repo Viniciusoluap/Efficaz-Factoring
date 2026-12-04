@@ -7,8 +7,7 @@ import { signOut, useSession } from 'next-auth/react';
 import {
   TrendingUp, LayoutDashboard, FileText, Calculator,
   Calendar, Users, Building2, Settings, LogOut,
-  ChevronLeft, ChevronRight, Shield, X, Inbox,
-} from 'lucide-react';
+  ChevronLeft, ChevronRight, Shield, X, Inbox, Landmark } from 'lucide-react';
 import LogoEfficaz from '@/components/LogoEfficaz';
 
 const navAdmin = [
@@ -20,6 +19,7 @@ const navAdmin = [
   { href: '/sistema/fornecedores', label: 'Fornecedores', icon: Building2 },
   { href: '/sistema/solicitacoes', label: 'Solicitações', icon: Inbox },
   { href: '/sistema/relatorios', label: 'Relatórios', icon: TrendingUp },
+  { href: '/sistema/banco', label: 'Conta Asaas', icon: Landmark },
   { href: '/sistema/configuracoes', label: 'Configurações', icon: Settings },
 ];
 
@@ -56,7 +56,7 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   const { data: session } = useSession();
   const [collapsed, setCollapsed] = useState(false);
   const perfil = (session?.user as any)?.perfil ?? 'OPERADOR';
-  // Configurações (taxas, C6) só para o ADMIN
+  // Configurações (taxas, Asaas) só para o ADMIN
   const navItems = perfil === 'CLIENTE' ? navCliente
     : perfil === 'FORNECEDOR' ? navFornecedor
     : perfil === 'OPERADOR' ? navAdmin.filter(i => i.href !== '/sistema/configuracoes')

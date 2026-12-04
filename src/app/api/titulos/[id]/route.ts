@@ -1,6 +1,7 @@
 import { requireRole, INTERNOS, SO_ADMIN } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { sincronizarCobranca, cancelarCobrancaDoTitulo } from '@/lib/servicos/boletos';
 import { calcularOperacao, calcularFiscal, validarTaxas } from '@/lib/calculos';
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
@@ -101,13 +102,33 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
 
   const titulo = await prisma.titulo.update({ where: { id: params.id }, data });
-  return NextResponse.json(titulo);
+
+  // Mantém o boleto do Asaas igual ao título
+  let avisoAsaas: string | null = null;
+  const abertoAntes = !['LIQUIDADO', 'CANCELADO'].includes(atual.status);
+  if (abertoAntes && (titulo.status === 'LIQUIDADO' || titulo.status === 'CANCELADO')) {
+    avisoAsaas = await cancelarCobrancaDoTitulo(atual);
+  } else if (mudaFinanceiro && abertoAntes) {
+    const mudouVenc = titulo.dataVencimento.getTime() !== atual.dataVencimento.getTime();
+    const mudouValor = Number(titulo.valor) !== Number(atual.valor);
+    if (mudouVenc || mudouValor) {
+      avisoAsaas = await sincronizarCobranca(atual, {
+        ...(mudouVenc ? { vencimento: titulo.dataVencimento } : {}),
+        ...(mudouValor ? { valor: Number(titulo.valor) } : {}),
+      });
+    }
+  }
+  return NextResponse.json({ ...titulo, avisoAsaas });
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
   const session = await requireRole(SO_ADMIN);
   if (session instanceof NextResponse) return session;
 
+  const atual = await prisma.titulo.findUnique({ where: { id: params.id }, select: { id: true, status: true, boletoId: true, boletoProvedor: true } });
+  if (!atual) return NextResponse.json({ error: 'Título não encontrado.' }, { status: 404 });
+  // Excluir título com boleto em aberto no Asaas: cancela a cobrança lá também
+  const avisoAsaas = ['LIQUIDADO', 'CANCELADO'].includes(atual.status) ? null : await cancelarCobrancaDoTitulo(atual);
   await prisma.titulo.delete({ where: { id: params.id } });
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, avisoAsaas });
 }

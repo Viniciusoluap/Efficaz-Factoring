@@ -28,6 +28,8 @@ export default function TituloNaOperacaoAcoes({
       alert((b as any).error === 'Acesso negado.' ? 'Só o administrador pode excluir títulos.' : ((b as any).error ?? 'Erro ao excluir o título.'));
       return;
     }
+    const dados = await res.json().catch(() => ({}));
+    if ((dados as any)?.avisoAsaas) alert((dados as any).avisoAsaas);
     router.refresh();
   };
 

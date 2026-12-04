@@ -73,6 +73,7 @@ export default function ProrrogarBtn(props: Props) {
       });
       if (!res.ok) throw new Error((await res.json()).error ?? 'Erro ao prorrogar.');
       const data = await res.json();
+      if (data?.avisoAsaas) alert(data.avisoAsaas);
       setResultado(data);
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Erro.');
