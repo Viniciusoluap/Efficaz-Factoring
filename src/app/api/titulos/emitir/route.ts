@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { INTERNOS, SO_ADMIN, requireRole } from '@/lib/auth';
 import nodemailer from 'nodemailer';
 
 function criarTransporter() {
@@ -13,13 +12,25 @@ function criarTransporter() {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
+  const session = await requireRole(INTERNOS);
+  if (session instanceof NextResponse) return session;
 
-  const { email, pdfBase64, operacaoNumero, quantidadeTitulos } = await req.json();
+  let body: any;
+  try { body = await req.json(); } catch { return NextResponse.json({ error: 'Dados inválidos.' }, { status: 400 }); }
+  const email = String(body?.email ?? '').trim();
+  const pdfBase64 = String(body?.pdfBase64 ?? '');
+  // Só texto simples no assunto/corpo do e-mail
+  const operacaoNumero = String(body?.operacaoNumero ?? '').replace(/[^\w\-]/g, '').slice(0, 30);
+  const quantidadeTitulos = Math.max(0, Math.min(999, parseInt(String(body?.quantidadeTitulos ?? 0), 10) || 0));
 
   if (!email || !pdfBase64) {
     return NextResponse.json({ error: 'Email e PDF são obrigatórios.' }, { status: 400 });
+  }
+  if (!/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(email)) {
+    return NextResponse.json({ error: 'E-mail inválido.' }, { status: 400 });
+  }
+  if (pdfBase64.length > 6 * 1024 * 1024) {
+    return NextResponse.json({ error: 'PDF muito grande para envio por e-mail.' }, { status: 413 });
   }
 
   try {

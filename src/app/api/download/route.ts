@@ -1,5 +1,5 @@
+import { requireRole, INTERNOS, SO_ADMIN } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
-import { getToken } from 'next-auth/jwt';
 
 export const runtime = 'nodejs';
 
@@ -11,21 +11,27 @@ const MIME_BY_EXT: Record<string, string> = {
 };
 
 export async function GET(req: NextRequest) {
-  const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
-  if (!token) return new NextResponse('Não autorizado', { status: 401 });
+  const session = await requireRole(INTERNOS);
+  if (session instanceof NextResponse) return session;
 
   const url = req.nextUrl.searchParams.get('url');
-  const name = req.nextUrl.searchParams.get('name') ?? 'arquivo';
+  // Nome só com caracteres seguros para o cabeçalho Content-Disposition
+  const name = (req.nextUrl.searchParams.get('name') ?? 'arquivo')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\w.\- ]+/g, '_').slice(0, 120) || 'arquivo';
 
   if (!url) return new NextResponse('URL obrigatória', { status: 400 });
 
-  // Only proxy our own Vercel Blob storage URLs
-  if (!url.startsWith('https://') || !url.includes('vercel-storage.com')) {
+  // Só repassa arquivos do nosso Vercel Blob (confere o host de verdade, não um trecho da URL)
+  let alvo: URL;
+  try { alvo = new URL(url); } catch { return new NextResponse('URL inválida', { status: 400 }); }
+  if (alvo.protocol !== 'https:' || !alvo.hostname.endsWith('.public.blob.vercel-storage.com')) {
     return new NextResponse('URL não permitida', { status: 403 });
   }
 
   try {
-    const upstream = await fetch(url);
+    const upstream = await fetch(alvo.toString());
+    if (!upstream.ok) return new NextResponse('Arquivo não encontrado', { status: 404 });
     const buffer = await upstream.arrayBuffer();
     const ext = name.split('.').pop()?.toLowerCase() ?? '';
     const contentType = MIME_BY_EXT[ext]

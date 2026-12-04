@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { INTERNOS, SO_ADMIN, requireRole } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { calcularOperacao, calcularFiscal } from '@/lib/calculos';
 
@@ -9,8 +8,8 @@ import { calcularOperacao, calcularFiscal } from '@/lib/calculos';
 const parseDate = (s: string) => new Date(s.includes('T') ? s : s + 'T12:00:00.000Z');
 
 export async function GET() {
-  const session = await getServerSession(authOptions);
-  if (!session) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
+  const session = await requireRole(INTERNOS);
+  if (session instanceof NextResponse) return session;
 
   const titulos = await prisma.titulo.findMany({
     orderBy: [{ dataVencimento: 'asc' }, { valor: 'asc' }],
@@ -20,8 +19,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
+  const session = await requireRole(INTERNOS);
+  if (session instanceof NextResponse) return session;
 
   try {
     const body = await req.json();

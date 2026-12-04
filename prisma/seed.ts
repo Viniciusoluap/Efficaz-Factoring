@@ -3,15 +3,20 @@ import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
+// Seed só para ambiente novo (npm run db:seed). Não roda no build e nunca altera
+// um usuário já existente. A senha inicial vem de variável de ambiente.
 async function main() {
   console.log('Iniciando seed...');
 
-  const senhaHash = await bcrypt.hash('Efficaz2024!', 10);
+  const senhaInicial = process.env.ADMIN_INITIAL_PASSWORD;
+  if (!senhaInicial || senhaInicial.length < 10) {
+    throw new Error('Defina ADMIN_INITIAL_PASSWORD (mínimo 10 caracteres) para criar o admin.');
+  }
+  const senhaHash = await bcrypt.hash(senhaInicial, 10);
 
-  // Admin padrão — sempre garante que a senha e ativo estão corretos
   const admin = await prisma.usuario.upsert({
     where: { email: 'admin@grupoefficaz.com.br' },
-    update: { senha: senhaHash, ativo: true, perfil: Perfil.ADMIN },
+    update: {},
     create: {
       nome: 'Administrador',
       email: 'admin@grupoefficaz.com.br',
@@ -20,33 +25,19 @@ async function main() {
     },
   });
 
-  // Operador padrão
-  await prisma.usuario.upsert({
-    where: { email: 'operador@grupoefficaz.com.br' },
-    update: {},
-    create: {
-      nome: 'Operador Padrão',
-      email: 'operador@grupoefficaz.com.br',
-      senha: senhaHash,
-      perfil: Perfil.OPERADOR,
-    },
-  });
-
-  // Configuração padrão
   await prisma.configuracao.upsert({
     where: { id: 'default' },
     update: {},
     create: {
       id: 'default',
       taxaMinimaFiscal: 0.5,
-      aliquotaImposto: 15,
+      aliquotaImposto: 38.63,
       nomeEmpresa: 'Efficaz Factoring',
       emailSistema: 'contato@grupoefficaz.com.br',
     },
   });
 
-  console.log('Seed concluído!');
-  console.log('Admin:', admin.email, '| Senha: Efficaz2024!');
+  console.log('Seed concluído! Admin:', admin.email);
 }
 
 main()

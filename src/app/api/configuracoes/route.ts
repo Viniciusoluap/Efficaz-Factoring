@@ -1,18 +1,42 @@
+import { requireRole, INTERNOS, SO_ADMIN } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 
 export const runtime = 'nodejs';
 
+const CAMPOS_SECRETOS = ['c6BankAccessToken', 'c6BankWebhookSecret', 'whatsappApiKey'] as const;
+
+// Nunca devolve segredos ao navegador: só indica se estão configurados
+function semSegredos(cfg: any) {
+  if (!cfg) return null;
+  const pub: any = { ...cfg };
+  for (const k of CAMPOS_SECRETOS) delete pub[k];
+  pub.c6BankConfigurado = !!(cfg.c6BankAccessToken && cfg.c6BankPersonId);
+  pub.c6BankWebhookConfigurado = !!cfg.c6BankWebhookSecret;
+  return pub;
+}
+
+async function lerConfig() {
+  const rows = await prisma.$queryRaw<any[]>`SELECT * FROM configuracoes WHERE id = 'default'`;
+  return rows[0] ?? null;
+}
+
+// Leitura liberada à equipe interna (PDFs usam os dados da empresa); escrita só ADMIN
 export async function GET() {
+  const session = await requireRole(INTERNOS);
+  if (session instanceof NextResponse) return session;
+
   try {
-    const rows = await prisma.$queryRaw<any[]>`SELECT * FROM configuracoes WHERE id = 'default'`;
-    return NextResponse.json(rows[0] ?? null);
+    return NextResponse.json(semSegredos(await lerConfig()));
   } catch {
     return NextResponse.json(null);
   }
 }
 
 export async function POST(req: NextRequest) {
+  const session = await requireRole(SO_ADMIN);
+  if (session instanceof NextResponse) return session;
+
   try {
     const body = await req.json();
     const {
@@ -23,23 +47,32 @@ export async function POST(req: NextRequest) {
       c6BankAccessToken, c6BankPersonId, c6BankWebhookSecret, c6BankSandbox,
     } = body;
 
-    const tMF = parseFloat(String(taxaMinimaFiscal).replace(',', '.')) || 0.5;
-    const tAI = parseFloat(String(aliquotaImposto).replace(',', '.')) || 38.63;
-    const tPIS = parseFloat(String(aliquotaPIS).replace(',', '.')) || 1.65;
-    const tCOFINS = parseFloat(String(aliquotaCOFINS).replace(',', '.')) || 7.6;
-    const tIRPJ = parseFloat(String(aliquotaIRPJ).replace(',', '.')) || 15;
-    const tCSLL = parseFloat(String(aliquotaCSLL).replace(',', '.')) || 9;
-    const tISS = parseFloat(String(aliquotaISS).replace(',', '.')) || 5;
-    const tIOF = parseFloat(String(aliquotaIOF).replace(',', '.')) || 0.38;
+    // Aceita 0 como valor válido; só usa o padrão quando o campo vem vazio/inválido
+    const num = (v: unknown, padrao: number) => {
+      const n = parseFloat(String(v ?? '').replace(',', '.'));
+      return Number.isFinite(n) && n >= 0 ? n : padrao;
+    };
+    const tMF = num(taxaMinimaFiscal, 0.5);
+    const tAI = num(aliquotaImposto, 38.63);
+    const tPIS = num(aliquotaPIS, 1.65);
+    const tCOFINS = num(aliquotaCOFINS, 7.6);
+    const tIRPJ = num(aliquotaIRPJ, 15);
+    const tCSLL = num(aliquotaCSLL, 9);
+    const tISS = num(aliquotaISS, 5);
+    const tIOF = num(aliquotaIOF, 0.38);
+
+    let atual: any = null;
+    try { atual = await lerConfig(); } catch {}
 
     const nome = nomeEmpresa || 'Efficaz Factoring';
     const cnpjVal = cnpj || null;
     const emailVal = emailSistema || null;
     const telVal = telefone || null;
     const endVal = endereco || null;
-    const c6Token = c6BankAccessToken || null;
-    const c6PersonId = c6BankPersonId || null;
-    const c6WebhookSecret = c6BankWebhookSecret || null;
+    // Segredo enviado vazio = manter o valor atual (a tela nunca recebe o valor salvo)
+    const c6Token = c6BankAccessToken || atual?.c6BankAccessToken || null;
+    const c6PersonId = c6BankPersonId || atual?.c6BankPersonId || null;
+    const c6WebhookSecret = c6BankWebhookSecret || atual?.c6BankWebhookSecret || null;
     const c6Sandbox = c6BankSandbox === false ? false : true;
 
     // Raw SQL: inclui atualizadoEm (NOT NULL @updatedAt sem default no PostgreSQL)
@@ -80,10 +113,7 @@ export async function POST(req: NextRequest) {
     `;
 
     let saved = null;
-    try {
-      const rows = await prisma.$queryRaw<any[]>`SELECT * FROM configuracoes WHERE id = 'default'`;
-      saved = rows[0] ?? null;
-    } catch {}
+    try { saved = semSegredos(await lerConfig()); } catch {}
     return NextResponse.json(saved ?? { id: 'default', taxaMinimaFiscal: tMF, aliquotaImposto: tAI });
   } catch (err) {
     console.error('[PUT /api/configuracoes]', err);

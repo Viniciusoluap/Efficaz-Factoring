@@ -8,15 +8,17 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.text();
 
-    const cfgRows = await prisma.$queryRaw<any[]>`SELECT * FROM configuracoes WHERE id = 'default'`;
+    const cfgRows = await prisma.$queryRaw<any[]>`SELECT "c6BankWebhookSecret" FROM configuracoes WHERE id = 'default'`;
     const webhookSecret: string | null = cfgRows[0]?.c6BankWebhookSecret ?? null;
 
-    if (webhookSecret) {
-      const signature = req.headers.get('x-c6-signature') ?? '';
-      const expected = crypto.createHmac('sha256', webhookSecret).update(body).digest('hex');
-      if (signature !== expected) {
-        return NextResponse.json({ error: 'Invalid signature' }, { status: 401 });
-      }
+    // Sem segredo configurado não há como validar a origem: recusa (senão qualquer um liquidaria títulos)
+    if (!webhookSecret) {
+      return NextResponse.json({ error: 'Webhook não configurado' }, { status: 401 });
+    }
+    const signature = Buffer.from(req.headers.get('x-c6-signature') ?? '', 'utf8');
+    const expected = Buffer.from(crypto.createHmac('sha256', webhookSecret).update(body).digest('hex'), 'utf8');
+    if (signature.length !== expected.length || !crypto.timingSafeEqual(signature, expected)) {
+      return NextResponse.json({ error: 'Invalid signature' }, { status: 401 });
     }
 
     const event = JSON.parse(body);

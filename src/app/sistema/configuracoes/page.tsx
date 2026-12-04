@@ -28,9 +28,14 @@ export default function ConfiguracoesPage() {
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<'idle' | 'ok' | 'erro'>('idle');
   const [erroMsg, setErroMsg] = useState('');
+  // Só permite salvar depois de ler a configuração atual (evita sobrescrever com os valores padrão)
+  const [carregado, setCarregado] = useState(false);
+  const [c6Salvo, setC6Salvo] = useState({ token: false, webhook: false });
 
   useEffect(() => {
-    fetch('/api/configuracoes').then(r => r.json()).then(d => {
+    fetch('/api/configuracoes').then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then(d => {
+      setCarregado(true);
+      if (d) setC6Salvo({ token: !!d.c6BankConfigurado, webhook: !!d.c6BankWebhookConfigurado });
       if (d) setForm({
         nomeEmpresa: d.nomeEmpresa ?? 'Efficaz Factoring',
         cnpj: d.cnpj ?? '04.578.232/0001-82',
@@ -45,12 +50,16 @@ export default function ConfiguracoesPage() {
         aliquotaCSLL: String(d.aliquotaCSLL ?? 9),
         aliquotaISS: String(d.aliquotaISS ?? 5),
         aliquotaIOF: String(d.aliquotaIOF ?? 0.38),
-        c6BankAccessToken: d.c6BankAccessToken ?? '',
+        // Segredos nunca vêm do servidor: em branco = manter o valor salvo
+        c6BankAccessToken: '',
         c6BankPersonId: d.c6BankPersonId ?? '',
-        c6BankWebhookSecret: d.c6BankWebhookSecret ?? '',
+        c6BankWebhookSecret: '',
         c6BankSandbox: d.c6BankSandbox === false ? 'false' : 'true',
       });
-    }).catch(() => {});
+    }).catch(() => {
+      setErroMsg('Não foi possível carregar as configurações atuais. Recarregue a página antes de salvar.');
+      setStatus('erro');
+    });
   }, []);
 
   const set = (k: string, v: string) => setForm(p => ({ ...p, [k]: v }));
@@ -66,7 +75,9 @@ export default function ConfiguracoesPage() {
   ].reduce((a, b) => a + b, 0);
 
   const salvar = async (e: React.FormEvent) => {
-    e.preventDefault(); setLoading(true); setStatus('idle'); setErroMsg('');
+    e.preventDefault();
+    if (!carregado) return;
+    setLoading(true); setStatus('idle'); setErroMsg('');
     try {
       const res = await fetch('/api/configuracoes', {
         method: 'POST',
@@ -91,7 +102,7 @@ export default function ConfiguracoesPage() {
     finally { setLoading(false); }
   };
 
-  const c6Ativo = Boolean(form.c6BankAccessToken && form.c6BankPersonId);
+  const c6Ativo = Boolean((form.c6BankAccessToken || c6Salvo.token) && form.c6BankPersonId);
 
   return (
     <div className="max-w-2xl space-y-5">
@@ -202,7 +213,7 @@ export default function ConfiguracoesPage() {
                 className={inputCls}
                 value={form.c6BankAccessToken}
                 onChange={e => set('c6BankAccessToken', e.target.value)}
-                placeholder="Token fornecido pelo C6 Bank"
+                placeholder={c6Salvo.token ? "•••••• salvo (deixe em branco para manter)" : "Token fornecido pelo C6 Bank"}
                 autoComplete="new-password"
               />
             </div>
@@ -222,7 +233,7 @@ export default function ConfiguracoesPage() {
                 className={inputCls}
                 value={form.c6BankWebhookSecret}
                 onChange={e => set('c6BankWebhookSecret', e.target.value)}
-                placeholder="Para validar notificações de pagamento"
+                placeholder={c6Salvo.webhook ? "•••••• salvo (deixe em branco para manter)" : "Para validar notificações de pagamento"}
                 autoComplete="new-password"
               />
               <p className="text-xs text-gray-400 mt-0.5">URL do webhook: <span className="font-mono">/api/boletos/webhook</span></p>
@@ -256,7 +267,7 @@ export default function ConfiguracoesPage() {
           </div>
         )}
 
-        <button type="submit" disabled={loading}
+        <button type="submit" disabled={loading || !carregado}
           className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-xl transition-colors disabled:opacity-60 text-sm shadow-sm">
           <Save className="w-4 h-4" /> {loading ? 'Salvando...' : 'Salvar Configurações'}
         </button>

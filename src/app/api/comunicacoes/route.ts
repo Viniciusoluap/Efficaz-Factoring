@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { INTERNOS, SO_ADMIN, requireRole } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import nodemailer from 'nodemailer';
 import { format } from 'date-fns';
@@ -29,19 +28,27 @@ const gatilhoLabel: Record<string, string> = {
   D_MAIS_5: '5 dias após o vencimento',
 };
 
+const esc = (v: unknown) => String(v ?? '')
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
 const tipoLabel: Record<string, string> = {
   CHEQUE: 'Cheque', BOLETO: 'Boleto', PROMISSORIA: 'Promissória',
 };
 
 export async function POST(req: NextRequest) {
-  const session = await getServerSession(authOptions);
-  if (!session) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 });
+  const session = await requireRole(INTERNOS);
+  if (session instanceof NextResponse) return session;
 
-  const { tituloIds, gatilho, canal = 'ambos' } = await req.json();
+  let body: any;
+  try { body = await req.json(); } catch { return NextResponse.json({ error: 'Dados inválidos.' }, { status: 400 }); }
+  const { tituloIds, gatilho, canal = 'ambos' } = body ?? {};
   // canal: 'email' | 'whatsapp' | 'ambos'
 
-  if (!tituloIds?.length || !gatilho) {
+  if (!Array.isArray(tituloIds) || !tituloIds.length || !gatilho) {
     return NextResponse.json({ error: 'Campos obrigatórios ausentes.' }, { status: 400 });
+  }
+  if (tituloIds.length > 200) {
+    return NextResponse.json({ error: 'Selecione no máximo 200 títulos por envio.' }, { status: 400 });
   }
 
   const titulos = await prisma.titulo.findMany({
@@ -63,7 +70,7 @@ export async function POST(req: NextRequest) {
         await transporter.sendMail({
           from: `"Efficaz Factoring" <${process.env.SMTP_USER}>`,
           to: cliente.email,
-          subject: `[Efficaz Factoring] Aviso de vencimento — Título ${titulo.numero}`,
+          subject: `[Efficaz Factoring] Aviso de vencimento — Título ${String(titulo.numero).replace(/[\r\n]+/g, ' ')}`,
           html: `
             <div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px;">
               <div style="background:linear-gradient(135deg,#1d4ed8,#1e3a8a);border-radius:16px 16px 0 0;padding:24px;text-align:center;">
@@ -71,8 +78,8 @@ export async function POST(req: NextRequest) {
               </div>
               <div style="background:#fff;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 16px 16px;padding:24px;">
                 <h2 style="color:#1e3a8a;font-size:16px;">⚠️ Aviso de Vencimento</h2>
-                <p>Olá, <strong>${cliente.nome}</strong>.</p>
-                <p>O título abaixo vence <strong>${desc}</strong>:</p>
+                <p>Olá, <strong>${esc(cliente.nome)}</strong>.</p>
+                <p>O título abaixo vence <strong>${esc(desc)}</strong>:</p>
                 <table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:14px;">
                   <tr style="background:#f8fafc;">
                     <td style="padding:10px 14px;border:1px solid #e5e7eb;font-weight:600;">Tipo</td>
@@ -80,7 +87,7 @@ export async function POST(req: NextRequest) {
                   </tr>
                   <tr>
                     <td style="padding:10px 14px;border:1px solid #e5e7eb;font-weight:600;">Número</td>
-                    <td style="padding:10px 14px;border:1px solid #e5e7eb;">${titulo.numero}</td>
+                    <td style="padding:10px 14px;border:1px solid #e5e7eb;">${esc(titulo.numero)}</td>
                   </tr>
                   <tr style="background:#f8fafc;">
                     <td style="padding:10px 14px;border:1px solid #e5e7eb;font-weight:600;">Valor</td>

@@ -1,3 +1,4 @@
+import { requireRole, INTERNOS, SO_ADMIN } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { emitirBoleto } from '@/lib/c6bank';
@@ -5,6 +6,9 @@ import { emitirBoleto } from '@/lib/c6bank';
 export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest) {
+  const session = await requireRole(INTERNOS);
+  if (session instanceof NextResponse) return session;
+
   try {
     const { tituloIds } = await req.json();
     if (!Array.isArray(tituloIds) || tituloIds.length === 0) {
