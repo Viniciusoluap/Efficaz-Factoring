@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import {
   Sparkles, Save, AlertCircle, CheckCircle, KeyRound, Cpu, Phone, Plus, Trash2, MessageSquareText,
-  BarChart3, History, ArrowLeft, Loader2, PlugZap, Smartphone, RefreshCw, Unplug, Users, Copy, ShieldAlert, Mic, BellRing,
+  BarChart3, History, ArrowLeft, Loader2, PlugZap, Smartphone, RefreshCw, Unplug, Users, Copy, ShieldAlert, Mic, BellRing, Brain,
 } from 'lucide-react';
 import { formatarDataHoraBR } from '@/lib/datas';
 
@@ -23,7 +23,7 @@ const FERRAMENTA_LABEL: Record<string, string> = {
   simular_prorrogacao: 'Simulou prorrogação', calcular_d2: 'Calculou D+2', dias_uteis: 'Contou dias úteis', calculadora: 'Calculadora HP 12C',
   criar_operacao: 'Preparou operação (aguardando SIM)', prorrogar_titulo: 'Preparou prorrogação (aguardando SIM)',
   registrar_pagamento_parcial: 'Preparou pagamento parcial (aguardando SIM)', dar_baixa_titulo: 'Preparou baixa (aguardando SIM)',
-  agendar_lembrete: 'Preparou lembrete (aguardando SIM)', lembretes: 'Enviou lembretes de vencimento',
+  agendar_lembrete: 'Preparou lembrete (aguardando SIM)', lembrar: 'Guardou na memória', esquecer: 'Apagou da memória', lembretes: 'Enviou lembretes de vencimento',
   'executou:criar_operacao': '✅ Criou operação', 'executou:prorrogar_titulo': '✅ Prorrogou título',
   'executou:registrar_pagamento_parcial': '✅ Registrou pagamento parcial', 'executou:dar_baixa_titulo': '✅ Deu baixa',
   'executou:agendar_lembrete': '✅ Agendou lembrete',
@@ -150,6 +150,12 @@ export default function MeninaConfigPage() {
     if (tipo === 'desconectar' && !confirm('Desconectar o WhatsApp da Menina? Será preciso escanear o QR de novo.')) return;
     const r = await fetch('/api/menina/comando', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tipo }) });
     setAviso(r.ok ? (tipo === 'desconectar' ? 'Pedido enviado. Em até 20 segundos o WhatsApp desconecta e aparece um QR novo.' : 'Pedido enviado. A lista de grupos atualiza em até 20 segundos.') : 'Erro ao enviar o pedido.');
+  };
+
+  const apagarMemoria = async (id: string) => {
+    if (!confirm('Apagar este item da memória da Menina?')) return;
+    const r = await fetch(`/api/menina/memoria/${id}`, { method: 'DELETE' });
+    if (r.ok) setDados((d: any) => ({ ...d, memorias: d.memorias.filter((m: any) => m.id !== id) }));
   };
 
   const testarTranscricao = async () => {
@@ -487,6 +493,30 @@ export default function MeninaConfigPage() {
           </div>
         )}
         <p className="text-[11px] text-gray-400">Custo calculado com o uso de tokens informado pela Anthropic e a tabela de preços acima. A fatura oficial fica no console da Anthropic.</p>
+      </div>
+
+      {/* Memória */}
+      <div className={card}>
+        <h2 className="font-semibold text-gray-700 flex items-center gap-2"><Brain className="w-4 h-4" /> Memória</h2>
+        <p className="text-xs text-gray-500">Fatos que a Menina guardou para lembrar nas próximas conversas. Peça "Menina, lembra que…" ou "esquece…", ou apague aqui.</p>
+        {dados.memorias.length === 0 ? <p className="text-xs text-gray-400">Nada guardado ainda.</p> : (
+          <div className="divide-y divide-gray-50">
+            {dados.memorias.map((m: any) => (
+              <div key={m.id} className="py-2 flex items-start justify-between gap-3 text-xs">
+                <div className="min-w-0">
+                  <p className="text-gray-700">{m.fato}</p>
+                  <p className="text-gray-400">
+                    {m.escopo === 'PESSOA' ? `sobre ${m.chave}` : m.escopo === 'GERAL' ? 'geral' : `${m.escopo.toLowerCase()} ${m.chave ?? ''}`}
+                    {m.origem ? ` · ${m.origem}` : ''} · {formatarDataHoraBR(m.criadoEm, ' ')}
+                  </p>
+                </div>
+                <button type="button" onClick={() => apagarMemoria(m.id)} className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 shrink-0" aria-label="Apagar">
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Histórico */}

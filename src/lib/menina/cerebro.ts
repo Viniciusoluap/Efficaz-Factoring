@@ -11,6 +11,7 @@ import { lerConfig } from './config';
 import { FERRAMENTAS_LEITURA, executarFerramenta, type Contexto } from './ferramentas';
 import { FERRAMENTAS_ESCRITA, pendenciaAtual, ehSim, ehNao, executarPendencia, cancelarPendencia } from './acoes';
 import { PROMPT_SISTEMA_INTERNO } from './prompt';
+import { FERRAMENTAS_MEMORIA, memoriasRelevantes, blocoMemoria, atualizarResumo } from './memoria';
 import { custoUsd, tabelaPrecos, motorValido, MODELO_PADRAO, ESFORCOS, type Uso } from './precos';
 
 const HISTORICO_MENSAGENS = 20;
@@ -99,6 +100,14 @@ export async function responder(e: EntradaMenina): Promise<{ resposta: string; c
     take: HISTORICO_MENSAGENS,
   });
   const historico = montarHistorico(anteriores.reverse());
+  // Resumo das mensagens antigas (fora da janela) entra no começo do histórico
+  if (conversa.resumo) {
+    const notaResumo = `[Resumo da conversa anterior:\n${conversa.resumo}]`;
+    if (historico[0]?.role === 'user') historico[0] = { role: 'user', content: `${notaResumo}\n\n${historico[0].content as string}` };
+    else historico.unshift({ role: 'user', content: notaResumo }, { role: 'assistant', content: 'Certo.' });
+  }
+  const memorias = await memoriasRelevantes(e.autor);
+  const notaMemoria = blocoMemoria(memorias);
 
   const textoUsuario = e.texto || (e.imagens?.length ? '(imagem sem legenda)' : '(sem texto)');
   await prisma.meninaMensagem.create({
@@ -112,7 +121,7 @@ export async function responder(e: EntradaMenina): Promise<{ resposta: string; c
     })),
     {
       type: 'text',
-      text: `${cabecalho(e)}${pendencia ? `\n[Aguardando SIM/NÃO de ${e.autor} para: ${pendencia.resumo.split('\n')[0]}]` : ''}\n${e.tipo === 'audio' ? '(áudio transcrito) ' : ''}${textoUsuario}`,
+      text: `${cabecalho(e)}${notaMemoria ? `\n${notaMemoria}` : ''}${pendencia ? `\n[Aguardando SIM/NÃO de ${e.autor} para: ${pendencia.resumo.split('\n')[0]}]` : ''}\n${e.tipo === 'audio' ? '(áudio transcrito) ' : ''}${textoUsuario}`,
     },
   ];
   // Mantém alternância: se o histórico terminar em user (resposta anterior falhou), junta
@@ -124,8 +133,8 @@ export async function responder(e: EntradaMenina): Promise<{ resposta: string; c
     mensagens.push({ role: 'user', content: conteudoAtual });
   }
 
-  const ctx: Contexto = { solicitante: e.autor, papel: e.papel, canal: e.canal, conversaChave: e.conversaChave };
-  const ferramentas: Anthropic.Tool[] = [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ESCRITA].map((f, i, arr) =>
+  const ctx: Contexto = { solicitante: e.autor, papel: e.papel, canal: e.canal, conversaChave: e.conversaChave, memorias };
+  const ferramentas: Anthropic.Tool[] = [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ESCRITA, ...FERRAMENTAS_MEMORIA].map((f, i, arr) =>
     i === arr.length - 1 ? { ...f, cache_control: { type: 'ephemeral' } } : f,
   );
   const client = clienteAnthropic(config.anthropicApiKey);
@@ -196,6 +205,21 @@ export async function responder(e: EntradaMenina): Promise<{ resposta: string; c
   if (!resposta) resposta = 'Não consegui concluir agora. Pode repetir a pergunta?';
   await prisma.meninaMensagem.create({ data: { conversaId: conversa.id, papel: 'assistant', autor: 'Menina', texto: resposta } });
   await prisma.meninaConversa.update({ where: { id: conversa.id }, data: { atualizadoEm: new Date() } });
+
+  // Conversa longa: atualiza o resumo das mensagens antigas (motor barato), se ainda houver tempo
+  if (Date.now() - inicio < 35_000) {
+    try {
+      const u = await atualizarResumo(client, conversa.id);
+      if (u) {
+        const precoResumo = tabelaPrecos(config.precos)['claude-haiku-5-5'];
+        await prisma.meninaConsumo.create({
+          data: { modelo: 'claude-haiku-5-5', entrada: u.entrada, saida: u.saida, custoUsd: custoUsd({ ...u, cacheLeitura: 0, cacheEscrita: 0 }, precoResumo), conversaChave: e.conversaChave },
+        });
+      }
+    } catch (err) {
+      console.warn('[menina] resumo não atualizado', err instanceof Error ? err.message : err);
+    }
+  }
   return { resposta, custoUsd: custoUsd(uso, preco), ferramentas: usadas };
 }
 

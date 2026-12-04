@@ -358,6 +358,7 @@ model MeninaConversa {
   canal        String           // SISTEMA | WHATSAPP
   titulo       String?
   resumo       String?          @db.Text
+  resumoAte    DateTime?        // mensagens até este instante já estão no resumo
   criadoEm     DateTime         @default(now())
   atualizadoEm DateTime         @updatedAt
   mensagens    MeninaMensagem[]
