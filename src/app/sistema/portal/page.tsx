@@ -5,6 +5,7 @@ import { formatarMoeda } from '@/lib/calculos';
 import { TrendingUp, FileText, DollarSign, Percent, Clock } from 'lucide-react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
+import { formatarDataBR } from '@/lib/datas';
 
 const statusOp: Record<string, { label: string; cor: string }> = {
   PAGA:    { label: 'Paga', cor: 'bg-green-100 text-green-700' },
@@ -119,7 +120,7 @@ export default function PortalRelatorioPage() {
                       return (
                         <div key={t.id} className="flex items-center justify-between text-xs text-gray-600">
                           <span className="font-mono">{t.tipo} {t.numero}</span>
-                          <span>{format(new Date(t.dataVencimento), 'dd/MM/yyyy')}</span>
+                          <span>{formatarDataBR(t.dataVencimento)}</span>
                           <span className="font-semibold text-blue-600">{formatarMoeda(Number(t.valor))}</span>
                           <span className={`px-1.5 py-0.5 rounded-full font-medium ${ts.cor}`}>{ts.label}</span>
                         </div>

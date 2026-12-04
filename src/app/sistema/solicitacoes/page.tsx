@@ -2,8 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Inbox, Phone, Mail, RefreshCw, Trash2, CheckCheck, Eye, MessageSquare, Clock, Users, FileText, ImageIcon } from 'lucide-react';
-import { format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
+import { formatarDataBR, formatarDataLongaHoraBR } from '@/lib/datas';
 
 type Solicitacao = {
   id: string;
@@ -252,7 +251,7 @@ export default function SolicitacoesPage() {
                         {!s.lida && <span className="w-2 h-2 bg-blue-500 rounded-full flex-shrink-0" />}
                         <p className={`text-sm truncate ${!s.lida ? 'font-bold text-gray-900' : 'font-semibold text-gray-700'}`}>{s.nome}</p>
                       </div>
-                      <span className="text-xs text-gray-400 flex-shrink-0">{format(new Date(s.criadoEm), 'dd/MM', { locale: ptBR })}</span>
+                      <span className="text-xs text-gray-400 flex-shrink-0">{formatarDataBR(s.criadoEm).slice(0, 5)}</span>
                     </div>
                     <p className="text-xs text-gray-500 truncate mb-2 ml-4">{s.empresa}</p>
                     {s.servico && <span className="ml-4 inline-block text-xs bg-blue-50 text-blue-600 px-2 py-0.5 rounded-full mb-3">{s.servico}</span>}
@@ -283,7 +282,7 @@ export default function SolicitacoesPage() {
                         <p className="text-sm text-gray-500">{selecionada.empresa}{selecionada.porte ? ` — ${selecionada.porte}` : ''}</p>
                         <p className="text-xs text-gray-400 mt-1 flex items-center gap-1">
                           <Clock className="w-3 h-3" />
-                          {format(new Date(selecionada.criadoEm), "dd 'de' MMMM 'de' yyyy 'às' HH:mm", { locale: ptBR })}
+                          {formatarDataLongaHoraBR(selecionada.criadoEm)}
                         </p>
                       </div>
                       <span className={`text-xs font-semibold px-2.5 py-1 rounded-full flex-shrink-0 ${selecionada.lida ? 'bg-gray-100 text-gray-500' : 'bg-blue-100 text-blue-700'}`}>
@@ -373,7 +372,7 @@ export default function SolicitacoesPage() {
                       <div className="flex items-center justify-between mt-2">
                         <span className="text-xs text-gray-400 flex items-center gap-1">
                           <Clock className="w-3 h-3" />
-                          {format(new Date(s.criadoEm), 'dd/MM/yy', { locale: ptBR })}
+                          {formatarDataBR(s.criadoEm).replace(/\/(\d{2})(\d{2})$/, '/$2')}
                         </span>
                         {s.valorEstimado && (
                           <span className="text-xs text-green-700 font-semibold">{formatarMoeda(Number(s.valorEstimado))}</span>

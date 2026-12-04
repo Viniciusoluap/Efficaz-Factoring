@@ -1,27 +1,26 @@
 import { prisma } from '@/lib/prisma';
 import { formatarMoeda } from '@/lib/calculos';
-import { format, isToday, isPast, addDays, isWithinInterval } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
+import { hojeBR, diaBR, diasEntre, formatarDataBR } from '@/lib/datas';
 import { TituloStatus } from '@prisma/client';
 import { AlertTriangle, Clock, CheckCircle, Bell } from 'lucide-react';
 import EnviarComunicacoesBtn from '@/components/sistema/EnviarComunicacoesBtn';
 
 async function getVencimentos() {
   const titulos = await prisma.titulo.findMany({
-    where: { status: { in: [TituloStatus.APROVADO, TituloStatus.VENCIDO] } },
+    // PENDENTE incluído: é o status com que os títulos nascem (antes a tela ficava vazia)
+    where: { status: { in: [TituloStatus.PENDENTE, TituloStatus.APROVADO, TituloStatus.VENCIDO] } },
     orderBy: [{ dataVencimento: 'asc' }, { valor: 'asc' }],
     include: { cliente: true },
   });
 
-  const hoje = new Date();
-  const em3dias = addDays(hoje, 3);
+  // Compara por dia do calendário de Brasília (não por hora)
+  const hoje = hojeBR();
+  const dias = (t: { dataVencimento: Date }) => diasEntre(hoje, diaBR(t.dataVencimento));
 
-  const vencemHoje = titulos.filter(t => isToday(new Date(t.dataVencimento)));
-  const vencidos = titulos.filter(t => isPast(new Date(t.dataVencimento)) && !isToday(new Date(t.dataVencimento)));
-  const proximos = titulos.filter(t =>
-    isWithinInterval(new Date(t.dataVencimento), { start: addDays(hoje, 1), end: em3dias })
-  );
-  const futuros = titulos.filter(t => new Date(t.dataVencimento) > em3dias);
+  const vencemHoje = titulos.filter(t => dias(t) === 0);
+  const vencidos = titulos.filter(t => dias(t) < 0);
+  const proximos = titulos.filter(t => dias(t) >= 1 && dias(t) <= 3);
+  const futuros = titulos.filter(t => dias(t) > 3);
 
   return { vencemHoje, vencidos, proximos, futuros };
 }
@@ -47,7 +46,7 @@ function TituloRow({ t, urgencia }: { t: any; urgencia: string }) {
       <div className="text-right">
         <p className="text-sm font-bold text-gray-800">{formatarMoeda(Number(t.valor))}</p>
         <p className="text-xs text-gray-500">
-          {format(new Date(t.dataVencimento), "dd/MM/yyyy", { locale: ptBR })}
+          {formatarDataBR(t.dataVencimento)}
         </p>
       </div>
     </div>

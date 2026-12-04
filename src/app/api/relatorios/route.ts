@@ -1,7 +1,7 @@
 import { requireRole, INTERNOS, SO_ADMIN } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { startOfMonth, endOfMonth } from 'date-fns';
+import { limitesMesBR, limitesAnoBR } from '@/lib/datas';
 import { impostoDoTitulo } from '@/lib/calculos';
 
 export async function GET(req: NextRequest) {
@@ -18,18 +18,14 @@ export async function GET(req: NextRequest) {
   const mes = mesParam ? parseInt(mesParam) : null;
   const ano = anoParam ? parseInt(anoParam) : null;
 
-  // Build date filter based on what's provided
+  // Mês/ano civil de Brasília, filtrando pela data de cadastro (servidor roda em UTC)
   let dateFilter: any = {};
   if (ano && mes) {
-    const refDate = new Date(ano, mes - 1, 1);
-    dateFilter = { criadoEm: { gte: startOfMonth(refDate), lte: endOfMonth(refDate) } };
+    const { inicio, fim } = limitesMesBR(ano, mes);
+    dateFilter = { criadoEm: { gte: inicio, lt: fim } };
   } else if (ano) {
-    dateFilter = {
-      criadoEm: {
-        gte: new Date(ano, 0, 1),
-        lte: new Date(ano, 11, 31, 23, 59, 59, 999),
-      },
-    };
+    const { inicio, fim } = limitesAnoBR(ano);
+    dateFilter = { criadoEm: { gte: inicio, lt: fim } };
   }
   // mes without ano → no date filter (cross-year monthly breakdown not supported)
 
