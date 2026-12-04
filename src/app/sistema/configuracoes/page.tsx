@@ -73,9 +73,9 @@ export default function ConfiguracoesPage() {
     parseFloat(form.aliquotaIOF) || 0,
   ].reduce((a, b) => a + b, 0);
 
-  const salvar = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!carregado) return;
+  // Salva tudo; devolve true se deu certo (usado pelo botão Salvar e pelo "Ativar aviso de pagamento")
+  const salvarConfig = async (): Promise<boolean> => {
+    if (!carregado) return false;
     setLoading(true); setStatus('idle'); setErroMsg('');
     try {
       const res = await fetch('/api/configuracoes', {
@@ -92,16 +92,23 @@ export default function ConfiguracoesPage() {
         if (salvo) setAsaasSalvo({ chave: !!salvo.asaasConfigurado, webhook: !!salvo.asaasWebhookConfigurado });
         setForm(p => ({ ...p, asaasApiKey: '' }));
         setStatus('ok');
-      } else {
-        const body = await res.json().catch(() => ({}));
-        setErroMsg(`Erro ${res.status}: ${body?.error ?? 'desconhecido'}`);
-        setStatus('erro');
+        return true;
       }
+      const body = await res.json().catch(() => ({}));
+      setErroMsg(`Erro ${res.status}: ${body?.error ?? 'desconhecido'}`);
+      setStatus('erro');
+      return false;
     } catch (err) {
       setErroMsg(err instanceof Error ? err.message : 'Erro de rede');
       setStatus('erro');
+      return false;
     }
     finally { setLoading(false); }
+  };
+
+  const salvar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await salvarConfig();
   };
 
   const testarAsaas = async () => {
@@ -113,7 +120,7 @@ export default function ConfiguracoesPage() {
       });
       const d = await r.json().catch(() => ({}));
       setAsaasMsg(d.ok
-        ? { ok: true, texto: `Funcionou (${d.ambiente}). Saldo: ${Number(d.saldo).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}` }
+        ? { ok: true, texto: `Chave válida (${d.ambiente}). Saldo: ${Number(d.saldo).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}.${form.asaasApiKey ? ' Agora toque em "Ativar aviso de pagamento" (ele já salva a chave).' : ''}` }
         : { ok: false, texto: d.error || `Erro ${r.status}` });
     } catch { setAsaasMsg({ ok: false, texto: 'Erro de rede.' }); }
     finally { setAsaasOcupado(false); }
@@ -122,6 +129,12 @@ export default function ConfiguracoesPage() {
   const ativarAvisoAsaas = async () => {
     setAsaasOcupado(true); setAsaasMsg(null);
     try {
+      // Chave digitada e ainda não salva: salva antes (num toque só)
+      if (form.asaasApiKey || !asaasSalvo.chave) {
+        if (!form.asaasApiKey && !asaasSalvo.chave) { setAsaasMsg({ ok: false, texto: 'Cole a chave do Asaas primeiro.' }); return; }
+        const ok = await salvarConfig();
+        if (!ok) { setAsaasMsg({ ok: false, texto: 'Não consegui salvar a chave. Veja a mensagem no fim da página.' }); return; }
+      }
       const r = await fetch('/api/asaas/webhook', { method: 'POST' });
       const d = await r.json().catch(() => ({}));
       if (r.ok) { setAsaasSalvo(v => ({ ...v, webhook: true })); setAsaasMsg({ ok: true, texto: 'Aviso de pagamento ativado no Asaas.' }); }
@@ -227,8 +240,10 @@ export default function ConfiguracoesPage() {
             <h2 className="font-semibold text-gray-700 flex items-center gap-2">
               <Building2 className="w-4 h-4" /> Asaas — boletos, saldo e extrato
             </h2>
-            {asaasSalvo.chave ? (
+            {asaasSalvo.chave && !form.asaasApiKey ? (
               <span className="text-xs bg-green-50 text-green-700 font-semibold px-3 py-1 rounded-full border border-green-200">Chave salva</span>
+            ) : form.asaasApiKey ? (
+              <span className="text-xs bg-amber-50 text-amber-700 font-semibold px-3 py-1 rounded-full border border-amber-200">Falta salvar</span>
             ) : (
               <span className="text-xs bg-gray-100 text-gray-500 font-semibold px-3 py-1 rounded-full border border-gray-200">Não configurado</span>
             )}
@@ -270,18 +285,21 @@ export default function ConfiguracoesPage() {
               className="flex items-center gap-2 border border-gray-200 text-gray-700 hover:bg-gray-50 font-medium px-4 py-2 rounded-xl text-sm disabled:opacity-50">
               {asaasOcupado ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlugZap className="w-4 h-4" />} Testar
             </button>
-            <button type="button" onClick={ativarAvisoAsaas} disabled={asaasOcupado || !asaasSalvo.chave}
-              className="flex items-center gap-2 border border-gray-200 text-gray-700 hover:bg-gray-50 font-medium px-4 py-2 rounded-xl text-sm disabled:opacity-50"
-              title={!asaasSalvo.chave ? 'Salve a chave primeiro' : undefined}>
+            <button type="button" onClick={ativarAvisoAsaas} disabled={asaasOcupado || loading || (!asaasSalvo.chave && !form.asaasApiKey)}
+              className="flex items-center gap-2 border border-blue-200 text-blue-700 bg-blue-50 hover:bg-blue-100 font-medium px-4 py-2 rounded-xl text-sm disabled:opacity-50">
               <BellRing className="w-4 h-4" /> {asaasSalvo.webhook ? 'Refazer aviso de pagamento' : 'Ativar aviso de pagamento'}
             </button>
             <span className={`text-xs font-semibold px-2.5 py-1 rounded-full border ${asaasSalvo.webhook ? 'bg-green-50 text-green-700 border-green-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
               {asaasSalvo.webhook ? 'Baixa automática ligada' : 'Baixa automática desligada'}
             </span>
           </div>
+          {!asaasSalvo.chave && !form.asaasApiKey && (
+            <p className="text-xs text-amber-700">Cole a chave acima; depois toque em "Ativar aviso de pagamento" (ele salva a chave e liga a baixa automática).</p>
+          )}
           <p className="text-xs text-gray-400">
             Com o aviso ativo, quando o sacado paga, o título vira LIQUIDADO sozinho e a Menina avisa a equipe no WhatsApp.
-            Se trocar a chave ou o ambiente, salve e ative o aviso de novo.
+            <strong> Não crie o webhook no app do Asaas</strong>: o sistema cria sozinho, com o endereço e a senha certos.
+            Se trocar a chave ou o ambiente, toque em "Ativar aviso de pagamento" de novo.
           </p>
           {asaasMsg && <p className={`text-xs ${asaasMsg.ok ? 'text-green-700' : 'text-red-600'}`}>{asaasMsg.texto}</p>}
         </div>
