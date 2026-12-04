@@ -13,7 +13,7 @@ export async function GET() {
   if (session instanceof NextResponse) return session;
 
   const config = await lerConfig();
-  const [contatos, grupos, acoes, conversas, consumo] = await Promise.all([
+  const [contatos, grupos, acoes, conversas, consumo, memorias] = await Promise.all([
     prisma.meninaContato.findMany({ orderBy: [{ papel: 'asc' }, { criadoEm: 'asc' }] }),
     prisma.meninaGrupo.findMany({ orderBy: { criadoEm: 'asc' } }),
     prisma.meninaAcao.findMany({
@@ -27,9 +27,10 @@ export async function GET() {
       select: { id: true, chave: true, canal: true, titulo: true, atualizadoEm: true, _count: { select: { mensagens: true } } },
     }),
     resumoConsumo(config.precos),
+    prisma.meninaMemoria.findMany({ orderBy: { criadoEm: 'desc' }, take: 200 }),
   ]);
 
-  return NextResponse.json({ config: configPublica(config), contatos, grupos, acoes, conversas, consumo });
+  return NextResponse.json({ config: configPublica(config), contatos, grupos, acoes, conversas, consumo, memorias });
 }
 
 export async function POST(req: NextRequest) {
