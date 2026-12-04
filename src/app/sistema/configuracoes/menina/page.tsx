@@ -38,6 +38,7 @@ function formatarTelefone(e164: string) {
 
 const pick = (c: any) => ({
   whatsappStatus: c.whatsappStatus, whatsappNumero: c.whatsappNumero, whatsappQr: c.whatsappQr,
+  whatsappCodigo: c.whatsappCodigo, whatsappCodigoErro: c.whatsappCodigoErro, whatsappAtualizadoEm: c.whatsappAtualizadoEm,
   whatsappGrupos: c.whatsappGrupos, ponteOnline: c.ponteOnline, ponteConfigurada: c.ponteConfigurada,
 });
 
@@ -58,6 +59,10 @@ export default function MeninaConfigPage() {
   const [testando, setTestando] = useState(false);
   const [grupos, setGrupos] = useState<{ jid: string; nome: string }[]>([]);
   const [tokenNovo, setTokenNovo] = useState('');
+  const [trocandoToken, setTrocandoToken] = useState(false);
+  const [confirmaToken, setConfirmaToken] = useState('');
+  const [numeroChip, setNumeroChip] = useState('');
+  const [pedindo, setPedindo] = useState<'' | 'qr' | 'codigo'>('');
   const [aviso, setAviso] = useState('');
 
   const carregar = useCallback(async () => {
@@ -83,7 +88,7 @@ export default function MeninaConfigPage() {
 
   useEffect(() => { carregar(); }, [carregar]);
 
-  // Enquanto o WhatsApp não conecta, atualiza o status (QR) a cada 5 s
+  // Enquanto o WhatsApp não conecta, atualiza o status (QR / código) a cada 3 s
   const statusWa = dados?.config?.whatsappStatus;
   const ponteOnline = dados?.config?.ponteOnline;
   useEffect(() => {
@@ -95,7 +100,7 @@ export default function MeninaConfigPage() {
         const d = await r.json();
         setDados((old: any) => ({ ...old, config: { ...old.config, ...pick(d.config) } }));
       } catch {}
-    }, 5000);
+    }, 3000);
     return () => clearInterval(t);
   }, [dados, statusWa, ponteOnline]);
 
@@ -140,16 +145,34 @@ export default function MeninaConfigPage() {
   };
 
   const gerarToken = async () => {
-    if (cfg.ponteConfigurada && !confirm('Gerar um token novo? O serviço do WhatsApp para de funcionar até você colar o token novo no Railway.')) return;
+    // Trocar um token que já funciona exige confirmação digitada (derruba o WhatsApp até atualizar o Railway)
+    if (cfg.ponteConfigurada && confirmaToken.trim().toUpperCase() !== 'TROCAR') {
+      setAviso('Digite TROCAR para confirmar a troca do token.');
+      return;
+    }
     const r = await fetch('/api/menina/token', { method: 'POST' });
     const d = await r.json().catch(() => ({}));
-    if (r.ok) { setTokenNovo(d.token); await carregar(); } else setAviso(d?.error || 'Erro ao gerar token.');
+    if (r.ok) { setTokenNovo(d.token); setTrocandoToken(false); setConfirmaToken(''); await carregar(); } else setAviso(d?.error || 'Erro ao gerar token.');
   };
 
-  const comando = async (tipo: 'desconectar' | 'atualizar_grupos') => {
-    if (tipo === 'desconectar' && !confirm('Desconectar o WhatsApp da Menina? Será preciso escanear o QR de novo.')) return;
-    const r = await fetch('/api/menina/comando', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tipo }) });
-    setAviso(r.ok ? (tipo === 'desconectar' ? 'Pedido enviado. Em até 20 segundos o WhatsApp desconecta e aparece um QR novo.' : 'Pedido enviado. A lista de grupos atualiza em até 20 segundos.') : 'Erro ao enviar o pedido.');
+  const comando = async (tipo: 'desconectar' | 'atualizar_grupos' | 'novo_qr' | 'codigo_pareamento') => {
+    if (tipo === 'desconectar' && !confirm('Desconectar o WhatsApp da Menina? Será preciso conectar de novo.')) return;
+    setAviso('');
+    if (tipo === 'novo_qr' || tipo === 'codigo_pareamento') setPedindo(tipo === 'novo_qr' ? 'qr' : 'codigo');
+    const r = await fetch('/api/menina/comando', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tipo, ...(tipo === 'codigo_pareamento' ? { numero: numeroChip } : {}) }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { setPedindo(''); setAviso(d?.error || 'Erro ao enviar o pedido.'); return; }
+    const msgs: Record<string, string> = {
+      desconectar: 'Pedido enviado. Em alguns segundos o WhatsApp desconecta e aparece um QR novo.',
+      atualizar_grupos: 'Pedido enviado. A lista de grupos atualiza em alguns segundos.',
+      novo_qr: 'Gerando um QR novo… aparece aqui em até 10 segundos.',
+      codigo_pareamento: 'Gerando o código… aparece aqui em até 15 segundos.',
+    };
+    setAviso(msgs[tipo]);
+    setTimeout(() => setPedindo(''), 20000);
   };
 
   const apagarMemoria = async (id: string) => {
@@ -330,11 +353,7 @@ export default function MeninaConfigPage() {
         </div>
 
         <div className="space-y-2">
-          <p className="text-xs font-semibold text-gray-600">1. Token da ponte</p>
-          <p className="text-xs text-gray-500">
-            O serviço do WhatsApp roda no Railway e usa este token para falar com o sistema.
-            {cfg.ponteConfigurada ? ' Já existe um token salvo; gere outro só se precisar trocar.' : ''}
-          </p>
+          <p className="text-xs font-semibold text-gray-600">1. Token da ponte (Railway)</p>
           {tokenNovo ? (
             <div className="bg-blue-50 border border-blue-100 rounded-xl p-3 space-y-2">
               <p className="text-xs text-blue-800 font-semibold">Copie agora e cole no Railway em PONTE_TOKEN — ele não aparece de novo.</p>
@@ -344,18 +363,80 @@ export default function MeninaConfigPage() {
                   className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-medium flex items-center gap-1"><Copy className="w-3.5 h-3.5" /> Copiar</button>
               </div>
             </div>
+          ) : !cfg.ponteConfigurada ? (
+            <>
+              <p className="text-xs text-gray-500">O serviço do WhatsApp roda no Railway e usa este token para falar com o sistema.</p>
+              <button type="button" onClick={gerarToken} className="flex items-center gap-2 border border-gray-200 text-gray-700 hover:bg-gray-50 font-medium px-4 py-2 rounded-xl text-sm">
+                <KeyRound className="w-4 h-4" /> Gerar token
+              </button>
+            </>
           ) : (
-            <button type="button" onClick={gerarToken} className="flex items-center gap-2 border border-gray-200 text-gray-700 hover:bg-gray-50 font-medium px-4 py-2 rounded-xl text-sm">
-              <KeyRound className="w-4 h-4" /> {cfg.ponteConfigurada ? 'Gerar token novo' : 'Gerar token'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs bg-green-50 text-green-700 font-semibold px-2.5 py-1 rounded-full border border-green-200">Token configurado</span>
+              {!trocandoToken ? (
+                <button type="button" onClick={() => setTrocandoToken(true)} className="text-xs text-gray-400 underline hover:text-gray-600">Trocar token</button>
+              ) : (
+                <div className="w-full bg-red-50 border border-red-100 rounded-xl p-3 space-y-2">
+                  <p className="text-xs text-red-700">
+                    Trocar o token <strong>desliga o WhatsApp da Menina</strong> até você colar o token novo no Railway (PONTE_TOKEN).
+                    Não resolve QR que não lê — para isso use os botões do passo 2. Para confirmar, digite <strong>TROCAR</strong>.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <input value={confirmaToken} onChange={e => setConfirmaToken(e.target.value)} placeholder="TROCAR" autoCapitalize="characters"
+                      className="w-32 px-2 py-1.5 border border-red-200 rounded-lg text-sm bg-white" />
+                    <button type="button" onClick={gerarToken} disabled={confirmaToken.trim().toUpperCase() !== 'TROCAR'}
+                      className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold disabled:opacity-40">Trocar token</button>
+                    <button type="button" onClick={() => { setTrocandoToken(false); setConfirmaToken(''); }} className="px-3 py-1.5 rounded-lg text-xs text-gray-600">Cancelar</button>
+                  </div>
+                </div>
+              )}
+            </div>
           )}
         </div>
 
-        {cfg.ponteConfigurada && cfg.ponteOnline && cfg.whatsappStatus === 'qr' && cfg.whatsappQr && (
-          <div className="space-y-2">
+        {cfg.ponteConfigurada && cfg.ponteOnline && cfg.whatsappStatus !== 'conectado' && (
+          <div className="space-y-3">
             <p className="text-xs font-semibold text-gray-600">2. Conectar o número da Menina</p>
-            <p className="text-xs text-gray-500">No celular do chip da Menina: WhatsApp › Configurações › Dispositivos conectados › Conectar dispositivo, e aponte para o QR.</p>
-            <img src={cfg.whatsappQr} alt="QR code do WhatsApp" className="w-56 h-56 border border-gray-200 rounded-xl" />
+
+            <div className="rounded-xl border border-gray-200 p-3 space-y-2">
+              <p className="text-xs font-semibold text-gray-700">Opção A — QR code</p>
+              <p className="text-xs text-gray-500">
+                No celular do chip: WhatsApp › Configurações › <strong>Dispositivos conectados</strong> › Conectar dispositivo, e aponte para o QR.
+                Ele muda sozinho a cada ~20 s; se não ler, toque em &quot;Gerar novo QR code&quot; e aponte logo em seguida, com o brilho da tela no máximo.
+              </p>
+              {cfg.whatsappStatus === 'qr' && cfg.whatsappQr ? (
+                <img src={cfg.whatsappQr} alt="QR code do WhatsApp" className="w-72 h-72 max-w-full bg-white border border-gray-200 rounded-xl" />
+              ) : (
+                <p className="flex items-center gap-2 text-xs text-gray-500"><Loader2 className="w-4 h-4 animate-spin" /> Preparando o QR…</p>
+              )}
+              <button type="button" onClick={() => comando('novo_qr')} disabled={pedindo !== ''}
+                className="flex items-center gap-2 border border-blue-200 text-blue-700 bg-blue-50 hover:bg-blue-100 font-medium px-4 py-2 rounded-xl text-sm disabled:opacity-50">
+                {pedindo === 'qr' ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Gerar novo QR code
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-gray-200 p-3 space-y-2">
+              <p className="text-xs font-semibold text-gray-700">Opção B — código (sem QR)</p>
+              <p className="text-xs text-gray-500">
+                Digite o número do chip da Menina e toque em &quot;Gerar código&quot;. No celular: Dispositivos conectados › Conectar dispositivo ›
+                <strong> Conectar com número de telefone</strong>, e digite o código que aparecer aqui.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <input value={numeroChip} onChange={e => setNumeroChip(e.target.value)} placeholder="(99) 99999-9999" inputMode="tel"
+                  className="w-48 px-3 py-2 border border-gray-200 rounded-xl text-sm bg-gray-50" />
+                <button type="button" onClick={() => comando('codigo_pareamento')} disabled={pedindo !== '' || numeroChip.replace(/\D/g, '').length < 10}
+                  className="flex items-center gap-2 border border-blue-200 text-blue-700 bg-blue-50 hover:bg-blue-100 font-medium px-4 py-2 rounded-xl text-sm disabled:opacity-50">
+                  {pedindo === 'codigo' ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />} Gerar código
+                </button>
+              </div>
+              {cfg.whatsappCodigo && (
+                <div className="bg-gray-900 text-white rounded-xl px-4 py-3 inline-block">
+                  <p className="text-[11px] text-gray-300">Código para digitar no celular</p>
+                  <p className="text-3xl font-mono font-bold tracking-widest">{cfg.whatsappCodigo}</p>
+                </div>
+              )}
+              {cfg.whatsappCodigoErro && <p className="text-xs text-red-600">{cfg.whatsappCodigoErro}</p>}
+            </div>
           </div>
         )}
         {cfg.ponteConfigurada && !cfg.ponteOnline && (
