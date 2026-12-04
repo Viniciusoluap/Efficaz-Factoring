@@ -23,7 +23,7 @@ const FERRAMENTA_LABEL: Record<string, string> = {
   simular_prorrogacao: 'Simulou prorrogação', calcular_d2: 'Calculou D+2', dias_uteis: 'Contou dias úteis', calculadora: 'Calculadora HP 12C',
   criar_operacao: 'Preparou operação (aguardando SIM)', prorrogar_titulo: 'Preparou prorrogação (aguardando SIM)',
   registrar_pagamento_parcial: 'Preparou pagamento parcial (aguardando SIM)', dar_baixa_titulo: 'Preparou baixa (aguardando SIM)',
-  agendar_lembrete: 'Preparou lembrete (aguardando SIM)', lembrar: 'Guardou na memória', esquecer: 'Apagou da memória', saldo_conta: 'Consultou saldo Asaas', extrato_conta: 'Consultou extrato Asaas', 'asaas:boleto_pago': '💰 Boleto pago (baixa automática)', lembretes: 'Enviou lembretes de vencimento',
+  agendar_lembrete: 'Preparou lembrete (aguardando SIM)', lembrar: 'Guardou na memória', esquecer: 'Apagou da memória', saldo_conta: 'Consultou saldo Asaas', erro_claude: '❌ Erro da API do Claude', extrato_conta: 'Consultou extrato Asaas', 'asaas:boleto_pago': '💰 Boleto pago (baixa automática)', lembretes: 'Enviou lembretes de vencimento',
   'executou:criar_operacao': '✅ Criou operação', 'executou:prorrogar_titulo': '✅ Prorrogou título',
   'executou:registrar_pagamento_parcial': '✅ Registrou pagamento parcial', 'executou:dar_baixa_titulo': '✅ Deu baixa',
   'executou:agendar_lembrete': '✅ Agendou lembrete',
@@ -259,6 +259,12 @@ export default function MeninaConfigPage() {
           </button>
           {teste && <span className={`text-xs ${teste.ok ? 'text-green-700' : 'text-red-600'}`}>{teste.texto}</span>}
         </div>
+        <p className="text-[11px] text-gray-400">O Testar faz uma conversa completa com a Menina (com as ferramentas do sistema) no motor escolhido abaixo.</p>
+        {dados.ultimoErro && (
+          <div className="bg-red-50 border border-red-100 rounded-xl px-3 py-2 text-xs text-red-700">
+            <strong>Último erro do Claude</strong> ({formatarDataHoraBR(dados.ultimoErro.criadoEm, ' ')}): {String(dados.ultimoErro.resultado?.erro ?? '').slice(0, 300)}
+          </div>
+        )}
       </div>
 
       {/* Motor */}

@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import Anthropic from '@anthropic-ai/sdk';
 import { requireRole, SO_ADMIN } from '@/lib/auth';
 import { lerConfig } from '@/lib/menina/config';
 import { testarChave } from '@/lib/menina/cerebro';
@@ -35,16 +34,13 @@ export async function POST(req: NextRequest) {
 
   try {
     const inicio = Date.now();
-    const texto = await testarChave(chave, modelo);
-    return NextResponse.json({ ok: true, mensagem: `Funcionou (${modelo}, ${((Date.now() - inicio) / 1000).toFixed(1)} s): "${texto.slice(0, 40)}"` });
+    const r = await testarChave(chave, modelo);
+    const tempo = ((Date.now() - inicio) / 1000).toFixed(1);
+    if (!r.ok) return NextResponse.json({ ok: false, error: r.texto }, { status: 400 });
+    return NextResponse.json({ ok: true, mensagem: `Menina funcionando (${modelo}, ${tempo} s, com ferramentas): "${r.texto.slice(0, 80)}"` });
   } catch (err) {
-    const status = err instanceof Anthropic.APIError ? err.status : undefined;
-    const msg =
-      status === 401 ? 'Chave recusada pela Anthropic (inválida ou revogada).'
-      : status === 404 ? 'Este motor não está disponível para a sua conta.'
-      : status === 429 ? 'Limite de uso atingido; tente em um minuto.'
-      : /credit|billing|balance/i.test(String((err as Error)?.message)) ? 'A conta está sem crédito.'
-      : 'Não foi possível falar com a Anthropic agora.';
+    // MeninaIndisponivel já traz a mensagem exata da API do Claude
+    const msg = err instanceof Error ? err.message : 'Não foi possível falar com a Anthropic agora.';
     return NextResponse.json({ ok: false, error: msg }, { status: 400 });
   }
 }
