@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { INTERNOS, SO_ADMIN, requireRole } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { calcularOperacao, calcularFiscal, impostoDoTitulo } from '@/lib/calculos';
+import { calcularOperacao, calcularFiscal, impostoDoTitulo, validarTaxas } from '@/lib/calculos';
 
 // Dates from input are YYYY-MM-DD strings. Using UTC noon prevents timezone-shift
 // when the server runs in a non-UTC locale (e.g. UTC-3 would shift midnight to prev day).
@@ -62,6 +62,8 @@ export async function POST(req: NextRequest) {
         || isNaN(dEmissao.getTime()) || isNaN(dVencimento.getTime())) {
       return NextResponse.json({ error: 'Valor, taxas ou datas inválidos.' }, { status: 400 });
     }
+    const erroTaxa = validarTaxas(vTaxaCliente, vTaxaFornecedor);
+    if (erroTaxa) return NextResponse.json({ error: erroTaxa }, { status: 400 });
 
     let resultado;
     try {
@@ -74,6 +76,10 @@ export async function POST(req: NextRequest) {
       });
     } catch (e) {
       return NextResponse.json({ error: e instanceof Error ? e.message : 'Datas inválidas.' }, { status: 400 });
+    }
+
+    if (resultado.valorLiquidoCliente <= 0) {
+      return NextResponse.json({ error: 'O valor do título é menor que o encargo (mínimo R$ 50,00); o líquido do cliente ficaria zero ou negativo.' }, { status: 400 });
     }
 
     const config = await lerConfigFiscal();

@@ -227,6 +227,20 @@ export function calcularProrrogacao(entrada: {
   };
 }
 
+// Limites de sanidade para as taxas (% ao mês), contra erro de digitação (ex.: 40 em vez de 4,0)
+export const TAXA_MAXIMA_MES = 30;
+
+/** Valida as taxas da operação; devolve a mensagem de erro ou null */
+export function validarTaxas(taxaCliente: number, taxaFornecedor: number): string | null {
+  if (!Number.isFinite(taxaCliente) || taxaCliente <= 0 || taxaCliente > TAXA_MAXIMA_MES) {
+    return `A taxa do cliente precisa estar entre 0 e ${TAXA_MAXIMA_MES}% ao mês.`;
+  }
+  if (!Number.isFinite(taxaFornecedor) || taxaFornecedor < 0 || taxaFornecedor > TAXA_MAXIMA_MES) {
+    return `A taxa do fornecedor precisa estar entre 0 e ${TAXA_MAXIMA_MES}% ao mês.`;
+  }
+  return null;
+}
+
 export function arredondar(valor: number, casas = 2): number {
   return Math.round(valor * 10 ** casas) / 10 ** casas;
 }

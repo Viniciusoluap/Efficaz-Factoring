@@ -13,6 +13,26 @@ export const SO_ADMIN: Perfil[] = ['ADMIN'];
 const HASH_SENHA_PADRAO_ANTIGA = '$2a$10$.v4SWiCgeG2h//zM81geUu1FJVIw0ax3JmvWvmQf6ZXPkK3.V.C1.';
 
 const SESSAO_DIAS = 7;
+
+// Limite de tentativas de login: 5 falhas em 15 min bloqueiam por 15 min (por e-mail e por IP).
+// Memória da instância — não substitui um WAF, mas barra tentativa de senha em sequência.
+const JANELA_LOGIN_MS = 15 * 60 * 1000;
+const MAX_FALHAS_LOGIN = 5;
+const falhasLogin = new Map<string, number[]>();
+function bloqueado(chave: string): boolean {
+  const agora = Date.now();
+  const recentes = (falhasLogin.get(chave) ?? []).filter(t => agora - t < JANELA_LOGIN_MS);
+  falhasLogin.set(chave, recentes);
+  return recentes.length >= MAX_FALHAS_LOGIN;
+}
+function registrarFalha(chave: string) {
+  const agora = Date.now();
+  const recentes = (falhasLogin.get(chave) ?? []).filter(t => agora - t < JANELA_LOGIN_MS);
+  recentes.push(agora);
+  falhasLogin.set(chave, recentes);
+  if (falhasLogin.size > 10000) falhasLogin.clear();
+}
+export const _limiteLogin = { bloqueado, registrarFalha, limpar: (k: string) => falhasLogin.delete(k) };
 const RECHECAR_USUARIO_MS = 5 * 60 * 1000;
 
 export const authOptions: NextAuthOptions = {
@@ -23,8 +43,17 @@ export const authOptions: NextAuthOptions = {
         email: { label: 'E-mail', type: 'email' },
         senha: { label: 'Senha', type: 'password' },
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         if (!credentials?.email || !credentials?.senha) return null;
+
+        const email = String(credentials.email).trim().toLowerCase();
+        const fwd = (req?.headers as any)?.['x-forwarded-for'];
+        const ip = String(Array.isArray(fwd) ? fwd[0] : fwd ?? '').split(',')[0].trim() || 'sem-ip';
+        const chaves = [`email:${email}`, `ip:${ip}`];
+        if (chaves.some(bloqueado)) {
+          throw new Error('Muitas tentativas. Aguarde 15 minutos e tente de novo.');
+        }
+        const falhar = () => { chaves.forEach(registrarFalha); return null; };
 
         const usuario = await prisma.usuario.findUnique({
           where: { email: credentials.email },
@@ -34,14 +63,16 @@ export const authOptions: NextAuthOptions = {
           },
         });
 
-        if (!usuario || !usuario.ativo) return null;
+        if (!usuario || !usuario.ativo) return falhar();
 
         const senhaCorreta = await bcrypt.compare(credentials.senha, usuario.senha);
-        if (!senhaCorreta) return null;
+        if (!senhaCorreta) return falhar();
 
         // Conta ainda com a senha padrão antiga: só o ADMIN entra, e é obrigado a trocar.
         const senhaPadrao = await bcrypt.compare(credentials.senha, HASH_SENHA_PADRAO_ANTIGA);
-        if (senhaPadrao && usuario.perfil !== 'ADMIN') return null;
+        if (senhaPadrao && usuario.perfil !== 'ADMIN') return falhar();
+
+        chaves.forEach(k => falhasLogin.delete(k));
 
         return {
           id: usuario.id,

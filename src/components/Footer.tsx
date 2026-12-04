@@ -19,17 +19,18 @@ const links = {
     { label: 'Factoring Maturity', href: '#servicos' },
   ],
   legal: [
-    { label: 'Política de Privacidade', href: '#' },
-    { label: 'Termos de Uso', href: '#' },
-    { label: 'LGPD', href: '#' },
+    { label: 'Política de Privacidade', href: '/privacidade' },
+    { label: 'Termos de Uso', href: '/termos' },
+    { label: 'LGPD', href: '/privacidade#direitos' },
   ],
 };
 
+// Preencha o endereço do perfil para o ícone aparecer no rodapé (sem endereço, o ícone fica oculto)
 const socials = [
-  { icon: Instagram, href: '#', label: 'Instagram' },
-  { icon: Linkedin, href: '#', label: 'LinkedIn' },
-  { icon: Facebook, href: '#', label: 'Facebook' },
-];
+  { icon: Instagram, href: '', label: 'Instagram' },
+  { icon: Linkedin, href: '', label: 'LinkedIn' },
+  { icon: Facebook, href: '', label: 'Facebook' },
+].filter(s => s.href);
 
 export default function Footer() {
   const scrollToTop = () => {
@@ -39,6 +40,7 @@ export default function Footer() {
   const handleNavClick = (href: string) => {
     const el = document.querySelector(href);
     if (el) el.scrollIntoView({ behavior: 'smooth' });
+    else window.location.href = '/' + href; // em outras páginas a seção fica na inicial
   };
 
   return (
@@ -61,7 +63,7 @@ export default function Footer() {
             </p>
 
             {/* Socials */}
-            <div className="flex gap-3">
+            {socials.length > 0 && <div className="flex gap-3">
               {socials.map(({ icon: Icon, href, label }) => (
                 <a
                   key={label}
@@ -72,7 +74,7 @@ export default function Footer() {
                   <Icon className="w-4 h-4" />
                 </a>
               ))}
-            </div>
+            </div>}
           </div>
 
           {/* Company links */}

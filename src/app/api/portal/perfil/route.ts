@@ -34,6 +34,7 @@ export async function PATCH(req: NextRequest) {
   if (fotoUrl !== undefined) data.fotoUrl = fotoUrl || null;
 
   if (novaSenha) {
+    if (String(novaSenha).length < 8) return NextResponse.json({ error: 'A nova senha precisa ter pelo menos 8 caracteres.' }, { status: 400 });
     if (!senhaAtual) return NextResponse.json({ error: 'Informe a senha atual.' }, { status: 400 });
     const ok = await bcrypt.compare(senhaAtual, usuario.senha);
     if (!ok) return NextResponse.json({ error: 'Senha atual incorreta.' }, { status: 400 });

@@ -3,6 +3,7 @@
 import { useState, useRef } from 'react';
 import { Paperclip, Upload, Trash2, Loader2, ExternalLink, FileText } from 'lucide-react';
 import { formatarDataHoraBR } from '@/lib/datas';
+import { comprimirImagem } from '@/lib/imagem';
 
 type Documento = {
   id: string;
@@ -32,7 +33,7 @@ export default function DocumentosOperacao({ operacaoId, initialDocs }: Props) {
 
     try {
       const formData = new FormData();
-      formData.append('file', file);
+      formData.append('file', await comprimirImagem(file));
       formData.append('nome', file.name);
 
       const res = await fetch(`/api/operacoes/${operacaoId}/documentos`, {

@@ -30,6 +30,9 @@ export default function Header() {
     const el = document.querySelector(href);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth' });
+    } else {
+      // Em outras páginas (Privacidade, Termos) a seção fica na página inicial
+      window.location.href = '/' + href;
     }
   };
 

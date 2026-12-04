@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { INTERNOS, SO_ADMIN, requireRole } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { calcularOperacao, calcularFiscal } from '@/lib/calculos';
+import { calcularOperacao, calcularFiscal, validarTaxas } from '@/lib/calculos';
 
 const parseDate = (s: string) => new Date(s.includes('T') ? s : s + 'T12:00:00.000Z');
 
@@ -28,6 +28,11 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { taxaCliente, taxaFornecedor, clienteId, fornecedorId, observacoes, titulos, operacaoId } = body;
 
+    const erroTaxa = validarTaxas(parseFloat(String(taxaCliente).replace(',', '.')), parseFloat(String(taxaFornecedor).replace(',', '.')));
+    if (taxaCliente && taxaFornecedor && erroTaxa) {
+      return NextResponse.json({ error: erroTaxa }, { status: 400 });
+    }
+
     if (!taxaCliente || !taxaFornecedor || !titulos?.length) {
       return NextResponse.json({ error: 'Campos obrigatórios ausentes.' }, { status: 400 });
     }
@@ -45,13 +50,20 @@ export async function POST(req: NextRequest) {
       if (!isFinite(valor) || isNaN(dEmissao.getTime()) || isNaN(dVencimento.getTime())) {
         throw new Error(`TITULO_INVALIDO:${idx + 1}`);
       }
-      const resultado = calcularOperacao({
-        valor,
-        taxaCliente: parseFloat(taxaCliente),
-        taxaFornecedor: parseFloat(taxaFornecedor),
-        dataEmissao: dEmissao,
-        dataVencimento: dVencimento,
-      });
+      let resultado;
+      try {
+        resultado = calcularOperacao({
+          valor,
+          taxaCliente: parseFloat(taxaCliente),
+          taxaFornecedor: parseFloat(taxaFornecedor),
+          dataEmissao: dEmissao,
+          dataVencimento: dVencimento,
+        });
+      } catch {
+        throw new Error(`TITULO_DATAS:${idx + 1}`);
+      }
+      // Encargo (ou o mínimo de R$ 50) não pode consumir o título inteiro
+      if (resultado.valorLiquidoCliente <= 0) throw new Error(`TITULO_LIQUIDO:${idx + 1}`);
       const fiscal = calcularFiscal(
         resultado,
         valor,
@@ -129,6 +141,12 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     console.error('[POST /api/operacoes]', err);
     const msg = err instanceof Error ? err.message : '';
+    if (msg.startsWith('TITULO_DATAS:')) {
+      return NextResponse.json({ error: `Título ${msg.split(':')[1]}: o vencimento precisa ser depois da emissão.` }, { status: 400 });
+    }
+    if (msg.startsWith('TITULO_LIQUIDO:')) {
+      return NextResponse.json({ error: `Título ${msg.split(':')[1]}: o valor é menor que o encargo (mínimo R$ 50,00); o líquido do cliente ficaria zero ou negativo.` }, { status: 400 });
+    }
     if (msg.startsWith('TITULO_INVALIDO:')) {
       return NextResponse.json({ error: `Título ${msg.split(':')[1]}: valor ou data inválidos.` }, { status: 400 });
     }

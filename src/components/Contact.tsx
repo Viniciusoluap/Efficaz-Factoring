@@ -34,13 +34,13 @@ const contactInfo = [
     icon: MapPin,
     label: 'Endereço',
     value: 'R. Leôncio Pires Dourado, 840A — Imperatriz/MA',
-    href: '#',
+    href: 'https://www.google.com/maps/search/?api=1&query=Rua+Le%C3%B4ncio+Pires+Dourado+840A+Bacuri+Imperatriz+MA',
   },
   {
     icon: Clock,
     label: 'Horário',
     value: 'Seg–Sex: 8h–18h',
-    href: '#',
+    href: '#contato',
   },
 ];
 
@@ -325,7 +325,7 @@ export default function Contact() {
 
                 <p className="text-xs text-gray-400">
                   Ao enviar, você concorda com nossa{' '}
-                  <a href="#" className="text-primary-600 hover:underline">
+                  <a href="/privacidade" target="_blank" className="text-primary-600 hover:underline">
                     política de privacidade
                   </a>
                   .
