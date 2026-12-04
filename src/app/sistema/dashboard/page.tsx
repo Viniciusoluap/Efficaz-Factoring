@@ -1,7 +1,8 @@
 import { prisma } from '@/lib/prisma';
 import { formatarMoeda, impostoDoTitulo } from '@/lib/calculos';
 import { TituloStatus } from '@prisma/client';
-import { format, startOfMonth, endOfMonth } from 'date-fns';
+import { format } from 'date-fns';
+import { hojeBR, inicioDoDiaBR, somarDias, limitesMesBR } from '@/lib/datas';
 import {
   DollarSign, FileText, AlertTriangle, Clock,
   TrendingUp, Percent, Users, Building2,
@@ -9,16 +10,18 @@ import {
 import DashboardCharts from '@/components/sistema/DashboardCharts';
 
 async function getDashboardData() {
-  const hoje = new Date();
-  const inicioMes = startOfMonth(hoje);
-  const fimMes = endOfMonth(hoje);
+  // "Hoje" e o mês sempre no horário de Brasília (o servidor roda em UTC)
+  const hoje = hojeBR();
+  const inicioHoje = inicioDoDiaBR(hoje);
+  const inicioAmanha = inicioDoDiaBR(somarDias(hoje, 1));
+  const { inicio: inicioMes, fim: fimMesExclusivo } = limitesMesBR(+hoje.slice(0, 4), +hoje.slice(5, 7));
 
-  // Auto-mark overdue titles as VENCIDO
+  // Vira VENCIDO no dia seguinte ao vencimento (horário de Brasília)
   try {
     await prisma.titulo.updateMany({
       where: {
         status: { in: [TituloStatus.PENDENTE, TituloStatus.APROVADO] },
-        dataVencimento: { lt: new Date(hoje.toDateString()) },
+        dataVencimento: { lt: inicioHoje },
       },
       data: { status: TituloStatus.VENCIDO },
     });
@@ -40,20 +43,17 @@ async function getDashboardData() {
     }),
     prisma.titulo.count({
       where: {
-        dataVencimento: {
-          gte: new Date(hoje.toDateString()),
-          lt: new Date(new Date(hoje.toDateString()).getTime() + 86400000),
-        },
+        dataVencimento: { gte: inicioHoje, lt: inicioAmanha },
         status: { in: [TituloStatus.APROVADO, TituloStatus.PENDENTE] },
       },
     }),
     prisma.titulo.count({ where: { status: TituloStatus.VENCIDO } }),
     prisma.titulo.aggregate({
       _sum: { spreadBruto: true },
-      where: { criadoEm: { gte: inicioMes, lte: fimMes }, status: { not: TituloStatus.CANCELADO } },
+      where: { criadoEm: { gte: inicioMes, lt: fimMesExclusivo }, status: { not: TituloStatus.CANCELADO } },
     }),
     prisma.titulo.findMany({
-      where: { criadoEm: { gte: inicioMes, lte: fimMes }, status: { not: TituloStatus.CANCELADO } },
+      where: { criadoEm: { gte: inicioMes, lt: fimMesExclusivo }, status: { not: TituloStatus.CANCELADO } },
       select: { valor: true, dataEmissao: true, dataVencimento: true, spreadBruto: true },
     }),
     prisma.cliente.count({ where: { ativo: true } }),

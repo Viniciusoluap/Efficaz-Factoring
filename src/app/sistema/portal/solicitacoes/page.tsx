@@ -3,8 +3,7 @@
 import { useEffect, useState, useRef, FormEvent } from 'react';
 import { formatarMoeda } from '@/lib/calculos';
 import { Send, Inbox, AlertCircle, CheckCircle2, Loader2, Clock, Paperclip, X, ImageIcon, FileText, Trash2 } from 'lucide-react';
-import { format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
+import { formatarDataHoraBR } from '@/lib/datas';
 
 const TIPOS = [
   { value: 'CHEQUE', label: 'Cheque' },
@@ -281,7 +280,7 @@ export default function PortalSolicitacoesPage() {
                       <p className="text-sm font-semibold text-gray-700">{TIPOS.find(t => t.value === s.tipo)?.label ?? s.tipo}</p>
                       <p className="text-xs text-gray-400 flex items-center gap-1 mt-0.5">
                         <Clock className="w-3 h-3" />
-                        {format(new Date(s.criadoEm), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })}
+                        {formatarDataHoraBR(s.criadoEm)}
                       </p>
                     </div>
                     <div className="text-right shrink-0">

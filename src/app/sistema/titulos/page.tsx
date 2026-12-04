@@ -1,10 +1,10 @@
 import { prisma } from '@/lib/prisma';
 import { formatarMoeda } from '@/lib/calculos';
 import { TituloStatus, TituloTipo } from '@prisma/client';
-import { format } from 'date-fns';
 import Link from 'next/link';
 import { Plus, FileText, Layers, ChevronRight } from 'lucide-react';
 import ExportarTitulosBtn from '@/components/sistema/ExportarTitulosBtn';
+import { formatarDataBR } from '@/lib/datas';
 
 const tipoLabel: Record<TituloTipo, string> = {
   CHEQUE: 'Cheque', BOLETO: 'Boleto', PROMISSORIA: 'Promissória',
@@ -148,7 +148,7 @@ export default async function TitulosPage() {
                       </div>
                       <div className="flex items-center gap-3 mt-1 flex-wrap">
                         <span className="text-xs text-gray-400">
-                          {format(new Date(op.criadoEm), 'dd/MM/yyyy')}
+                          {formatarDataBR(op.criadoEm)}
                         </span>
                         {op.cliente && (
                           <span className="text-xs text-blue-600 truncate max-w-[140px]">{op.cliente.nome}</span>

@@ -1,6 +1,5 @@
 import { prisma } from '@/lib/prisma';
 import { formatarMoeda, impostoDoTitulo } from '@/lib/calculos';
-import { format } from 'date-fns';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, Layers } from 'lucide-react';
@@ -8,6 +7,7 @@ import OperacaoStatusBtn from '@/components/sistema/OperacaoStatusBtn';
 import OperacaoAcoes from '@/components/sistema/OperacaoAcoes';
 import TitulosSelecionaveis, { TituloTabela } from '@/components/sistema/TitulosSelecionaveis';
 import DocumentosOperacao from '@/components/sistema/DocumentosOperacao';
+import { formatarDataBR, formatarDataHoraBR } from '@/lib/datas';
 
 
 export default async function OperacaoDetalhePage({ params }: { params: { id: string } }) {
@@ -68,7 +68,7 @@ export default async function OperacaoDetalhePage({ params }: { params: { id: st
     fornecedorCpfCnpj: operacao.fornecedor?.cpfCnpj,
     fornecedorEmail: operacao.fornecedor?.email,
     fornecedorTelefone: operacao.fornecedor?.telefone ?? undefined,
-    criadoEm: format(new Date(operacao.criadoEm), "dd/MM/yyyy 'às' HH:mm"),
+    criadoEm: formatarDataHoraBR(operacao.criadoEm),
   };
 
   const titulosFornecedor = operacao.titulos.map(t => ({
@@ -76,7 +76,7 @@ export default async function OperacaoDetalhePage({ params }: { params: { id: st
     tipo: t.tipo,
     sacadoNome: t.sacadoNome,
     sacadoCpfCnpj: t.sacadoCpfCnpj,
-    dataVencimento: format(new Date(t.dataVencimento), 'dd/MM/yyyy'),
+    dataVencimento: formatarDataBR(t.dataVencimento),
     prazo: t.prazo,
     valor: Number(t.valor),
     custoCedente: Number(t.custoCedente),
@@ -93,8 +93,8 @@ export default async function OperacaoDetalhePage({ params }: { params: { id: st
     sacadoCpfCnpj: t.sacadoCpfCnpj,
     emitenteNome: t.emitenteNome,
     emitenteCpfCnpj: t.emitenteCpfCnpj,
-    dataVencimento: format(new Date(t.dataVencimento), 'dd/MM/yyyy'),
-    dataEmissao: format(new Date(t.dataEmissao), 'dd/MM/yyyy'),
+    dataVencimento: formatarDataBR(t.dataVencimento),
+    dataEmissao: formatarDataBR(t.dataEmissao),
     prazo: t.prazo,
     valor: Number(t.valor),
     encargo: Number(t.encargo),
@@ -110,8 +110,8 @@ export default async function OperacaoDetalhePage({ params }: { params: { id: st
     emitenteCpfCnpj: t.emitenteCpfCnpj,
     sacadoNome: t.sacadoNome,
     sacadoCpfCnpj: t.sacadoCpfCnpj,
-    dataEmissao: format(new Date(t.dataEmissao), 'dd/MM/yyyy'),
-    dataVencimento: format(new Date(t.dataVencimento), 'dd/MM/yyyy'),
+    dataEmissao: formatarDataBR(t.dataEmissao),
+    dataVencimento: formatarDataBR(t.dataVencimento),
     prazo: t.prazo,
     valor: Number(t.valor),
     taxaCliente: Number(t.taxaCliente),
@@ -127,8 +127,8 @@ export default async function OperacaoDetalhePage({ params }: { params: { id: st
     emitenteCpfCnpj: t.emitenteCpfCnpj,
     sacadoNome: t.sacadoNome,
     sacadoCpfCnpj: t.sacadoCpfCnpj,
-    dataEmissao: format(new Date(t.dataEmissao), 'dd/MM/yyyy'),
-    dataVencimento: format(new Date(t.dataVencimento), 'dd/MM/yyyy'),
+    dataEmissao: formatarDataBR(t.dataEmissao),
+    dataVencimento: formatarDataBR(t.dataVencimento),
     prazo: t.prazo,
     valor: Number(t.valor),
     taxaCliente: Number(t.taxaCliente),
@@ -174,7 +174,7 @@ export default async function OperacaoDetalhePage({ params }: { params: { id: st
             </div>
             <h1 className="text-2xl font-bold">{operacao.numero}</h1>
             <p className="text-white/50 text-sm mt-1">
-              Criada em {format(new Date(operacao.criadoEm), 'dd/MM/yyyy')} · {operacao.titulos.length} título{operacao.titulos.length !== 1 ? 's' : ''}
+              Criada em {formatarDataBR(operacao.criadoEm)} · {operacao.titulos.length} título{operacao.titulos.length !== 1 ? 's' : ''}
             </p>
             <div className="mt-3">
               <OperacaoStatusBtn operacaoId={operacao.id} statusAtual={operacao.status} />

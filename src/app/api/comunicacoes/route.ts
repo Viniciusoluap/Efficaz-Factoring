@@ -2,13 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { INTERNOS, SO_ADMIN, requireRole } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import nodemailer from 'nodemailer';
-import { format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
 import {
   enviarWhatsApp,
   formatarTelefone,
   montarMensagemVencimento,
 } from '@/lib/whatsapp';
+import { formatarDataBR } from '@/lib/datas';
 
 function criarTransporter() {
   return nodemailer.createTransport({
@@ -61,7 +60,7 @@ export async function POST(req: NextRequest) {
 
   for (const titulo of titulos) {
     const cliente = titulo.cliente;
-    const vencimento = format(new Date(titulo.dataVencimento), 'dd/MM/yyyy', { locale: ptBR });
+    const vencimento = formatarDataBR(titulo.dataVencimento);
     const desc = gatilhoLabel[gatilho] ?? gatilho;
 
     // ── E-mail ──────────────────────────────────────────

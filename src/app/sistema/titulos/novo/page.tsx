@@ -3,14 +3,14 @@
 import { useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { calcularOperacao, calcularFiscal, formatarMoeda } from '@/lib/calculos';
-import { differenceInDays, format, addDays, isValid } from 'date-fns';
+import { differenceInDays, isValid } from 'date-fns';
 import { Save, Calculator, AlertCircle, ArrowLeft, Plus, Trash2, ChevronDown, ChevronUp, CheckCircle2, Lock, Copy } from 'lucide-react';
 import Link from 'next/link';
 import OcrCheque from '@/components/sistema/OcrCheque';
+import { hojeBR } from '@/lib/datas';
 
 type Parte = { cpfCnpj: string; nome: string };
 
-const hoje = format(new Date(), 'yyyy-MM-dd');
 
 type TituloItem = {
   id: string;
@@ -25,11 +25,12 @@ type TituloItem = {
   valor: string;
 };
 
-function novaTituloItem(): TituloItem {
+// O primeiro item tem id fixo (igual no servidor e no navegador); os demais são criados só no navegador
+function novaTituloItem(id: string = Math.random().toString(36).slice(2)): TituloItem {
   return {
-    id: Math.random().toString(36).slice(2),
+    id,
     tipo: 'CHEQUE', numero: '', emitenteCpfCnpj: '', emitenteNome: '',
-    sacadoCpfCnpj: '', sacadoNome: '', dataEmissao: hoje, dataVencimento: '', valor: '',
+    sacadoCpfCnpj: '', sacadoNome: '', dataEmissao: hojeBR(), dataVencimento: '', valor: '',
   };
 }
 
@@ -65,7 +66,7 @@ export default function NovoTituloPage() {
   const [observacoes, setObservacoes] = useState('');
 
   // Lista de títulos
-  const [titulos, setTitulos] = useState<TituloItem[]>([novaTituloItem()]);
+  const [titulos, setTitulos] = useState<TituloItem[]>(() => [novaTituloItem('titulo-1')]);
   const [expandido, setExpandido] = useState<string>(titulos[0].id);
   const [replicarAberto, setReplicarAberto] = useState<{ id: string; tipo: 'emitente' | 'sacado' } | null>(null);
 

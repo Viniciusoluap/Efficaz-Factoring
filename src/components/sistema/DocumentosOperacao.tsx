@@ -2,8 +2,7 @@
 
 import { useState, useRef } from 'react';
 import { Paperclip, Upload, Trash2, Loader2, ExternalLink, FileText } from 'lucide-react';
-import { format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
+import { formatarDataHoraBR } from '@/lib/datas';
 
 type Documento = {
   id: string;
@@ -139,7 +138,7 @@ export default function DocumentosOperacao({ operacaoId, initialDocs }: Props) {
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-gray-700 truncate">{doc.nome}</p>
                 <p className="text-xs text-gray-400">
-                  {format(new Date(doc.criadoEm), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })}
+                  {formatarDataHoraBR(doc.criadoEm)}
                 </p>
               </div>
               <div className="flex items-center gap-1 shrink-0">

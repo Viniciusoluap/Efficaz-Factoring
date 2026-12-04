@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { CalendarDays, X, Loader2, Download } from 'lucide-react';
 import { calcularProrrogacao, formatarMoeda } from '@/lib/calculos';
 import { format, addDays } from 'date-fns';
+import { formatarDataBR } from '@/lib/datas';
 
 type Props = {
   tituloId: string;
@@ -88,7 +89,7 @@ export default function ProrrogarBtn(props: Props) {
       sacadoNome: props.sacadoNome,
       sacadoCpfCnpj: props.sacadoCpfCnpj,
       dataVencAnterior: props.dataVencimentoAtual,
-      dataVencNova: format(new Date(novaData + 'T00:00:00'), 'dd/MM/yyyy'),
+      dataVencNova: formatarDataBR(novaData + 'T00:00:00'),
       taxaCliente: parseFloat(taxa),
       encargoProrrogacao: resultado!.encargoProrrogacao,
       clienteNome: props.clienteNome,
@@ -198,7 +199,7 @@ export default function ProrrogarBtn(props: Props) {
                   <div className="bg-green-50 border border-green-200 rounded-xl px-4 py-4 text-center space-y-2">
                     <p className="text-green-700 font-semibold">Prorrogação realizada com sucesso!</p>
                     <p className="text-sm text-green-600">
-                      Novo vencimento: <strong>{format(new Date(novaData + 'T00:00:00'), 'dd/MM/yyyy')}</strong>
+                      Novo vencimento: <strong>{formatarDataBR(novaData + 'T00:00:00')}</strong>
                     </p>
                     <p className="text-sm text-green-600">
                       Encargo: <strong>{formatarMoeda(resultado.encargoProrrogacao)}</strong>

@@ -3,8 +3,7 @@
 import { useEffect, useState } from 'react';
 import { formatarMoeda } from '@/lib/calculos';
 import { FileText } from 'lucide-react';
-import { format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
+import { diaBR, formatarDataBR, hojeBR } from '@/lib/datas';
 
 const STATUS_OPTS = [
   { value: '', label: 'Todos os status' },
@@ -73,15 +72,15 @@ export default function PortalTitulosPage() {
               <tbody className="divide-y divide-gray-50">
                 {titulos.map((t: any) => {
                   const st = statusInfo[t.status] ?? statusInfo.PENDENTE;
-                  const hoje = new Date();
                   const venc = new Date(t.dataVencimento);
-                  const vencido = venc < hoje && t.status === 'PENDENTE';
+                  // Vencido a partir do dia seguinte ao vencimento (horário de Brasília)
+                  const vencido = diaBR(venc) < hojeBR() && t.status === 'PENDENTE';
                   return (
                     <tr key={t.id} className={`hover:bg-gray-50/50 ${vencido ? 'bg-red-50/30' : ''}`}>
                       <td className="px-3 py-3 font-mono text-gray-600 text-xs">{t.numero}</td>
                       <td className="px-3 py-3 text-gray-600 text-xs">{t.tipo}</td>
                       <td className={`px-3 py-3 text-xs font-medium ${vencido ? 'text-red-600' : 'text-gray-600'}`}>
-                        {format(venc, 'dd/MM/yyyy', { locale: ptBR })}
+                        {formatarDataBR(venc)}
                       </td>
                       <td className="px-3 py-3 text-blue-600 font-semibold text-xs">{formatarMoeda(Number(t.valor))}</td>
                       <td className="px-3 py-3 text-green-600 font-semibold text-xs">{formatarMoeda(Number(t.valorLiquidoCliente))}</td>

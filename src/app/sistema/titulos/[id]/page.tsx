@@ -1,7 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { formatarMoeda, formatarCpfCnpj, impostoDoTitulo } from '@/lib/calculos';
 import { format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -12,6 +11,7 @@ import TituloAcoes from '@/components/sistema/TituloAcoes';
 import AlterarStatusBtn from '@/components/sistema/AlterarStatusBtn';
 import ProrrogarBtn from '@/components/sistema/ProrrogarBtn';
 import PagamentoParcialBtn from '@/components/sistema/PagamentoParcialBtn';
+import { formatarDataBR, formatarDataHoraBR, formatarDiaMesHoraBR } from '@/lib/datas';
 
 const statusLabel: Record<string, string> = {
   PENDENTE: 'Pendente', APROVADO: 'Aprovado', VENCIDO: 'Vencido',
@@ -60,8 +60,8 @@ export default async function TituloDetalhePage({ params }: { params: { id: stri
     emitenteCpfCnpj: titulo.emitenteCpfCnpj,
     sacadoNome: titulo.sacadoNome,
     sacadoCpfCnpj: titulo.sacadoCpfCnpj,
-    dataEmissao: format(new Date(titulo.dataEmissao), 'dd/MM/yyyy'),
-    dataVencimento: format(new Date(titulo.dataVencimento), 'dd/MM/yyyy'),
+    dataEmissao: formatarDataBR(titulo.dataEmissao),
+    dataVencimento: formatarDataBR(titulo.dataVencimento),
     prazo: titulo.prazo,
     valor: Number(titulo.valor),
     taxaCliente: Number(titulo.taxaCliente),
@@ -81,7 +81,7 @@ export default async function TituloDetalhePage({ params }: { params: { id: stri
     clienteRepresentanteCpf: titulo.cliente?.representanteCpf ?? undefined,
     fornecedorNome: titulo.fornecedor?.nome,
     observacoes: titulo.observacoes,
-    criadoEm: format(new Date(titulo.criadoEm), "dd/MM/yyyy 'às' HH:mm"),
+    criadoEm: formatarDataHoraBR(titulo.criadoEm),
   };
 
   const gatilhoLabel: Record<string, string> = {
@@ -203,7 +203,7 @@ export default async function TituloDetalhePage({ params }: { params: { id: stri
               <div className="space-y-2">
                 {titulo.pagamentos.map(p => (
                   <div key={p.id} className="flex items-center justify-between py-2 px-3 bg-gray-50 rounded-xl text-xs">
-                    <span className="text-gray-600">{format(new Date(p.data), 'dd/MM/yyyy')}</span>
+                    <span className="text-gray-600">{formatarDataBR(p.data)}</span>
                     <span className="font-semibold text-teal-700">{formatarMoeda(Number(p.valor))}</span>
                   </div>
                 ))}
@@ -227,7 +227,7 @@ export default async function TituloDetalhePage({ params }: { params: { id: stri
                       <span className="font-medium text-gray-700">{c.tipo} — Gatilho {gatilhoLabel[c.gatilho] ?? c.gatilho}</span>
                     </div>
                     <span className="text-gray-400">
-                      {c.enviadoEm ? format(new Date(c.enviadoEm), 'dd/MM HH:mm') : 'Pendente'}
+                      {c.enviadoEm ? formatarDiaMesHoraBR(c.enviadoEm) : 'Pendente'}
                     </span>
                   </div>
                 ))}

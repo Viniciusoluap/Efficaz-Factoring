@@ -11,7 +11,7 @@
  * Regra D+2 (compensação bancária):
  * Após o vencimento, o recurso leva 2 "dias úteis bancários" para
  * ficar disponível. Sábado é válido como D+2 (destino final) mas não
- * como D+1 (passo intermediário). Domingo nunca conta.
+ * como D+1 (passo intermediário). Domingo e feriado nunca contam.
  * Ex.: quinta → D+1=sex, D+2=sáb  |  sexta → D+1=seg, D+2=ter
  *
  * REGRA DE NEGÓCIO:
@@ -20,6 +20,7 @@
  */
 
 import { differenceInDays, addDays } from 'date-fns';
+import { ehFeriado } from './datas';
 
 // Padrões fiscais únicos do sistema (usados quando a configuração não tem valor)
 export const TAXA_MINIMA_PADRAO = 0.5;
@@ -59,14 +60,16 @@ export interface ResultadoFiscal {
  * Calcula a data de liberação D+2 a partir de uma data de vencimento.
  *
  * Regra:
- *  - Sábado NÃO conta como D+1 (passo intermediário), mas conta como D+2.
- *  - Domingo NUNCA conta.
+ *  - D+1 (passo intermediário) precisa ser dia útil: não conta sábado, domingo nem feriado.
+ *  - D+2 (destino final) pode cair no sábado, mas nunca em domingo ou feriado.
+ *  - Feriados: nacionais bancários (fixos + Carnaval, Sexta-feira Santa e Corpus Christi).
  *
  * Exemplos:
  *  - Quinta  → D+1=sex, D+2=sáb  → libera sábado
  *  - Sexta   → D+1=seg, D+2=ter  → libera terça (pula sáb e dom)
  *  - Sábado  → D+1=seg, D+2=ter  → libera terça
  *  - Domingo → D+1=seg, D+2=ter  → libera terça
+ *  - Quinta 24/12 → 25 feriado, sáb/dom não contam → D+1=seg 28, D+2=ter 29
  */
 export function calcularDataD2(dataVencimento: Date): Date {
   let count = 0;
@@ -75,9 +78,12 @@ export function calcularDataD2(dataVencimento: Date): Date {
   while (count < 2) {
     current = addDays(current, 1);
     const dow = current.getDay(); // 0=Dom, 1=Seg … 5=Sex, 6=Sáb
+    // Mesmo referencial do getDay(): o dia do calendário local da data
+    const dia = `${current.getFullYear()}-${String(current.getMonth() + 1).padStart(2, '0')}-${String(current.getDate()).padStart(2, '0')}`;
 
-    if (dow === 0) continue;              // domingo: sempre pula
-    if (dow === 6 && count === 0) continue; // sábado como D+1: pula
+    if (dow === 0) continue;             // domingo: sempre pula
+    if (ehFeriado(dia)) continue;        // feriado bancário: sempre pula
+    if (dow === 6 && count === 0) continue;   // sábado como D+1: pula
 
     count++;
   }

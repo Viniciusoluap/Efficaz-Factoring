@@ -3,10 +3,9 @@
 import { usePathname } from 'next/navigation';
 import { Bell, Menu, FileText, AlertTriangle, Clock } from 'lucide-react';
 import { useSession } from 'next-auth/react';
-import { format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { formatarDataExtensoBR } from '@/lib/datas';
 
 const titulos: Record<string, string> = {
   '/sistema/dashboard': 'Dashboard',
@@ -41,7 +40,8 @@ export default function Topbar({ onMenuClick }: TopbarProps) {
   const pathname = usePathname();
   const { data: session } = useSession();
   const titulo = titulos[pathname] ?? 'Sistema';
-  const hoje = format(new Date(), "EEEE, d 'de' MMMM 'de' yyyy", { locale: ptBR });
+  // Data no fuso de Brasília: mesmo texto no servidor (UTC) e no celular
+  const hoje = formatarDataExtensoBR(new Date());
 
   const [notifs, setNotifs] = useState<Notifs | null>(null);
   const [open, setOpen] = useState(false);

@@ -5,6 +5,7 @@ import { calcularOperacao, calcularFiscal, formatarMoeda, formatarPorcentagem } 
 import { differenceInDays, format, addDays, isValid, parseISO } from 'date-fns';
 import { Calculator, TrendingUp, ArrowRight, Info, Copy, CheckCheck, CalendarClock } from 'lucide-react';
 import { ptBR } from 'date-fns/locale';
+import { hojeBR, somarDias } from '@/lib/datas';
 
 function parseData(str: string) {
   if (!str) return null;
@@ -16,10 +17,10 @@ export default function CalcularPage() {
   const [valor, setValor] = useState('');
   const [taxaCliente, setTaxaCliente] = useState('');
   const [taxaFornecedor, setTaxaFornecedor] = useState('');
-  const [dataEmissao, setDataEmissao] = useState(() => format(new Date(), 'yyyy-MM-dd'));
+  const [dataEmissao, setDataEmissao] = useState(() => hojeBR());
   const [prazo, setPrazo] = useState('30');
   const [dataVencimento, setDataVencimento] = useState(() => {
-    return format(addDays(new Date(), 30), 'yyyy-MM-dd');
+    return somarDias(hojeBR(), 30);
   });
   const [resultado, setResultado] = useState<ReturnType<typeof calcularOperacao> | null>(null);
   const [fiscal, setFiscal] = useState<ReturnType<typeof calcularFiscal> | null>(null);

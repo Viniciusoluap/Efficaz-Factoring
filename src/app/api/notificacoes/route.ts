@@ -1,19 +1,22 @@
 import { NextResponse } from 'next/server';
 import { INTERNOS, SO_ADMIN, requireRole } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { startOfDay, endOfDay } from 'date-fns';
+import { hojeBR, inicioDoDiaBR, somarDias } from '@/lib/datas';
 
 export async function GET() {
   const session = await requireRole(INTERNOS);
   if (session instanceof NextResponse) return session;
 
-  const hoje = new Date();
+  // Dia de hoje no horário de Brasília
+  const hoje = hojeBR();
+  const inicioHoje = inicioDoDiaBR(hoje);
+  const inicioAmanha = inicioDoDiaBR(somarDias(hoje, 1));
 
   const [solicitacoesNaoLidas, titulosVencendoHoje, titulosVencidos] = await Promise.all([
     prisma.solicitacao.count({ where: { lida: false } }),
     prisma.titulo.count({
       where: {
-        dataVencimento: { gte: startOfDay(hoje), lte: endOfDay(hoje) },
+        dataVencimento: { gte: inicioHoje, lt: inicioAmanha },
         status: { notIn: ['LIQUIDADO', 'CANCELADO'] },
       },
     }),

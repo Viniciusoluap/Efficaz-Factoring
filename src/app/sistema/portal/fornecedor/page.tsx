@@ -3,15 +3,17 @@
 import { useEffect, useState } from 'react';
 import { formatarMoeda, formatarCpfCnpj } from '@/lib/calculos';
 import { format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
 import { TrendingUp, Clock, CheckCircle2, AlertTriangle, Building2, FileDown } from 'lucide-react';
+import { formatarDataBR, hojeBR } from '@/lib/datas';
 
 const MESES = [
   'Janeiro','Fevereiro','Março','Abril','Maio','Junho',
   'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro',
 ];
-const hoje = new Date();
-const ANOS = Array.from({ length: 8 }, (_, i) => hoje.getFullYear() - 2 + i);
+// Ano e mês atuais no horário de Brasília, calculados quando a tela abre
+const anoAtualBR = () => Number(hojeBR().slice(0, 4));
+const mesAtualBR = () => Number(hojeBR().slice(5, 7));
+const anosFiltro = () => Array.from({ length: 8 }, (_, i) => anoAtualBR() - 2 + i);
 
 const statusLabel: Record<string, { label: string; cor: string }> = {
   PENDENTE:   { label: 'Pendente',   cor: 'bg-amber-100 text-amber-700' },
@@ -26,8 +28,8 @@ export default function FornecedorPortalPage() {
   const [dados, setDados] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [filtroStatus, setFiltroStatus] = useState('');
-  const [mesFiltro, setMesFiltro] = useState<number | ''>(hoje.getMonth() + 1);
-  const [anoFiltro, setAnoFiltro] = useState<number | ''>(hoje.getFullYear());
+  const [mesFiltro, setMesFiltro] = useState<number | ''>(() => mesAtualBR());
+  const [anoFiltro, setAnoFiltro] = useState<number | ''>(() => anoAtualBR());
   const [gerando, setGerando] = useState(false);
 
   useEffect(() => {
@@ -132,7 +134,7 @@ export default function FornecedorPortalPage() {
             t.numero,
             t.tipo,
             t.emitenteNome,
-            format(new Date(t.dataVencimento), 'dd/MM/yyyy'),
+            formatarDataBR(t.dataVencimento),
             `${t.prazo}d`,
             formatarMoeda(Number(t.valor)),
             formatarMoeda(Number(t.custoCedente)),
@@ -245,7 +247,7 @@ export default function FornecedorPortalPage() {
             className="text-sm border border-gray-200 rounded-xl px-3 py-1.5 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-purple-500/30"
           >
             <option value="">Todos os anos</option>
-            {ANOS.map(a => <option key={a} value={a}>{a}</option>)}
+            {anosFiltro().map(a => <option key={a} value={a}>{a}</option>)}
           </select>
           <button
             onClick={gerarPDF}
@@ -281,7 +283,7 @@ export default function FornecedorPortalPage() {
                       <td className="px-3 py-2.5 text-gray-600">{t.tipo}</td>
                       <td className="px-3 py-2.5 text-gray-700">{t.emitenteNome}</td>
                       <td className="px-3 py-2.5 text-gray-600">
-                        {format(new Date(t.dataVencimento), 'dd/MM/yyyy', { locale: ptBR })}
+                        {formatarDataBR(t.dataVencimento)}
                       </td>
                       <td className="px-3 py-2.5 text-gray-600">{t.prazo}d</td>
                       <td className="px-3 py-2.5 text-purple-600 font-semibold">{formatarMoeda(Number(t.valor))}</td>

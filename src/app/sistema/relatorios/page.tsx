@@ -7,14 +7,16 @@ import Link from 'next/link';
 import ProrrogarBtn from '@/components/sistema/ProrrogarBtn';
 import PagamentoParcialBtn from '@/components/sistema/PagamentoParcialBtn';
 import { format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
+import { formatarDataBR, hojeBR } from '@/lib/datas';
 
 const MESES = [
   'Janeiro','Fevereiro','Março','Abril','Maio','Junho',
   'Julho','Agosto','Setembro','Outubro','Novembro','Dezembro',
 ];
-const hoje = new Date();
-const ANOS = Array.from({ length: 8 }, (_, i) => hoje.getFullYear() - 2 + i);
+// Ano e mês atuais no horário de Brasília, calculados quando a tela abre
+const anoAtualBR = () => Number(hojeBR().slice(0, 4));
+const mesAtualBR = () => Number(hojeBR().slice(5, 7));
+const anosFiltro = () => Array.from({ length: 8 }, (_, i) => anoAtualBR() - 2 + i);
 
 type Dados = {
   totaisGeral: any;
@@ -41,8 +43,8 @@ function valorFontClass(value: string): string {
 }
 
 export default function RelatoriosPage() {
-  const [mes, setMes] = useState<number | ''>(hoje.getMonth() + 1);
-  const [ano, setAno] = useState<number | ''>(hoje.getFullYear());
+  const [mes, setMes] = useState<number | ''>(() => mesAtualBR());
+  const [ano, setAno] = useState<number | ''>(() => anoAtualBR());
   const [clienteId, setClienteId] = useState('');
   const [fornecedorId, setFornecedorId] = useState('');
   const [status, setStatus] = useState('');
@@ -223,7 +225,7 @@ export default function RelatoriosPage() {
           body: dados.titulos.map(t => [
             t.numero,
             t.tipo,
-            format(new Date(t.dataVencimento), 'dd/MM/yyyy'),
+            formatarDataBR(t.dataVencimento),
             formatarMoeda(Number(t.valor)),
             espelho ? formatarMoeda(Number(t.fiscalBaseEspelho ?? 0)) : formatarMoeda(Number(t.encargo)),
             espelho ? formatarMoeda(Number(t.fiscalBaseEspelho ?? 0) - Number(t.fiscalImposto ?? 0)) : formatarMoeda(Number(t.fiscalSpreadLiquido ?? 0)),
@@ -334,7 +336,7 @@ export default function RelatoriosPage() {
             const spreadBruto = Number(t.spreadBruto ?? 0);
             return [
               t.numero, t.tipo,
-              format(new Date(t.dataVencimento), 'dd/MM/yyyy'),
+              formatarDataBR(t.dataVencimento),
               formatarMoeda(Number(t.valor)),
               formatarMoeda(spreadBruto),
               formatarMoeda(imposto),
@@ -386,7 +388,7 @@ export default function RelatoriosPage() {
             <label className="block text-xs font-semibold text-gray-500 mb-1">Ano</label>
             <select className={`${selCls} w-full`} value={ano} onChange={e => setAno(e.target.value === '' ? '' : Number(e.target.value))}>
               <option value="">Todos os anos</option>
-              {ANOS.map(a => <option key={a} value={a}>{a}</option>)}
+              {anosFiltro().map(a => <option key={a} value={a}>{a}</option>)}
             </select>
           </div>
           <div>
@@ -604,7 +606,7 @@ export default function RelatoriosPage() {
                         <td className="px-3 py-2.5 font-mono text-gray-600">{t.numero}</td>
                         <td className="px-3 py-2.5 text-gray-600">{t.tipo}</td>
                         <td className="px-3 py-2.5 text-gray-700">{t.cliente?.nome ?? '—'}</td>
-                        <td className="px-3 py-2.5 text-gray-600">{format(new Date(t.dataVencimento), 'dd/MM/yyyy')}</td>
+                        <td className="px-3 py-2.5 text-gray-600">{formatarDataBR(t.dataVencimento)}</td>
                         <td className="px-3 py-2.5 text-blue-600 font-semibold">{formatarMoeda(Number(t.valor))}</td>
                         <td className={`px-3 py-2.5 ${espelho ? 'text-purple-600' : 'text-amber-600'}`}>
                           {espelho ? formatarMoeda(Number(t.fiscalBaseEspelho ?? 0)) : formatarMoeda(Number(t.encargo))}
@@ -654,7 +656,7 @@ export default function RelatoriosPage() {
                                     valor={Number(t.valor)}
                                     taxaClienteAtual={Number(t.taxaCliente)}
                                     taxaFornecedorAtual={Number(t.taxaFornecedor)}
-                                    dataVencimentoAtual={format(new Date(t.dataVencimento), 'dd/MM/yyyy')}
+                                    dataVencimentoAtual={formatarDataBR(t.dataVencimento)}
                                     dataVencimentoISO={format(new Date(t.dataVencimento), 'yyyy-MM-dd')}
                                     emitenteNome={t.emitenteNome}
                                     emitenteCpfCnpj={t.emitenteCpfCnpj}
