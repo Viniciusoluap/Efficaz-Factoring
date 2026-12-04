@@ -27,7 +27,9 @@ export async function POST(req: NextRequest) {
         .map((g: any) => ({ jid: g.jid, nome: String(g.nome ?? g.jid).slice(0, 120) }))
     : undefined;
 
-  await lerConfig();
+  const antes = await lerConfig();
+  // Marca a queda: estava conectado e deixou de estar (o painel avisa em vermelho)
+  const caiu = antes.whatsappStatus === 'conectado' && status !== 'conectado';
   await prisma.meninaConfig.update({
     where: { id: 'default' },
     data: {
@@ -37,6 +39,7 @@ export async function POST(req: NextRequest) {
       whatsappCodigo: status === 'conectado' ? null : codigo,
       whatsappCodigoErro: status === 'conectado' ? null : erroCodigo,
       whatsappAtualizadoEm: new Date(),
+      ...(status === 'conectado' ? { whatsappCaiuEm: null } : caiu ? { whatsappCaiuEm: new Date() } : {}),
       ...(grupos && grupos.length ? { whatsappGrupos: grupos } : {}),
     },
   });

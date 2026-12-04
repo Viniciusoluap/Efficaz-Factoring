@@ -38,7 +38,7 @@ function formatarTelefone(e164: string) {
 
 const pick = (c: any) => ({
   whatsappStatus: c.whatsappStatus, whatsappNumero: c.whatsappNumero, whatsappQr: c.whatsappQr,
-  whatsappCodigo: c.whatsappCodigo, whatsappCodigoErro: c.whatsappCodigoErro, whatsappAtualizadoEm: c.whatsappAtualizadoEm,
+  whatsappCodigo: c.whatsappCodigo, whatsappCodigoErro: c.whatsappCodigoErro, whatsappAtualizadoEm: c.whatsappAtualizadoEm, whatsappCaiuEm: c.whatsappCaiuEm,
   whatsappGrupos: c.whatsappGrupos, ponteOnline: c.ponteOnline, ponteConfigurada: c.ponteConfigurada,
 });
 
@@ -352,6 +352,13 @@ export default function MeninaConfigPage() {
             : cfg.whatsappStatus === 'qr' ? <span className="text-xs bg-amber-50 text-amber-700 font-semibold px-3 py-1 rounded-full border border-amber-200">Aguardando QR</span>
             : <span className="text-xs bg-gray-100 text-gray-600 font-semibold px-3 py-1 rounded-full border border-gray-200">Desconectado</span>}
         </div>
+
+        {cfg.whatsappCaiuEm && cfg.whatsappStatus !== 'conectado' && (
+          <div className="bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 text-sm text-red-700">
+            <strong>WhatsApp desconectado desde {formatarDataHoraBR(cfg.whatsappCaiuEm, ' às ')}.</strong> A Menina não recebe mensagens
+            até reconectar — use a Opção B (código) ou o QR abaixo.
+          </div>
+        )}
 
         <div className="flex gap-2 bg-amber-50 border border-amber-100 rounded-xl px-3 py-2.5 text-xs text-amber-800">
           <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />

@@ -54,3 +54,8 @@ export async function baixarDocumento(caminho) {
   }
   return Buffer.from(await r.arrayBuffer());
 }
+
+/** Sessão do WhatsApp no banco do sistema (ler / gravar / limpar) */
+export function chamarSessao(corpo) {
+  return chamar('/api/menina/ponte/sessao', corpo, 30_000);
+}

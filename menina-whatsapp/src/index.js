@@ -2,10 +2,11 @@
 // para a Menina no sistema Efficaz. Roda no Railway (precisa ficar ligado o tempo todo).
 import http from 'node:http';
 import fs from 'node:fs';
-import makeWASocket, { DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion, isJidGroup, Browsers, downloadMediaMessage } from 'baileys';
+import makeWASocket, { DisconnectReason, fetchLatestBaileysVersion, isJidGroup, Browsers, downloadMediaMessage } from 'baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
 import { enviarStatus, enviarMensagem, pedirLembretes, baixarDocumento } from './ponte.js';
+import { useBancoAuthState, limparSessao } from './sessao.js';
 import { conteudo, tipoDe, textoDe, meusIds, chamouAMenina, telefoneDoRemetente } from './mensagens.js';
 
 const AUTH_DIR = process.env.AUTH_DIR || './auth';
@@ -15,6 +16,7 @@ const log = pino({ level: process.env.LOG_LEVEL || 'warn' });
 let sock = null;
 let estado = { status: 'iniciando', numero: null, qr: null, codigo: null, erroCodigo: null };
 let geracao = 0; // cada conexão nova invalida os eventos da anterior
+let authAtual = null;
 let grupos = [];
 let encerrando = false;
 
@@ -181,7 +183,11 @@ async function tratar(msg) {
 async function reiniciar(limpar) {
   geracao++;
   try { sock?.end?.(undefined); } catch {}
-  if (limpar) fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+  if (limpar) {
+    await authAtual?.descarregar().catch(() => {});
+    await limparSessao().catch(e => console.warn('[sessão] não consegui limpar:', e.message));
+    fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+  }
   estado = { status: 'iniciando', numero: null, qr: null, codigo: null, erroCodigo: null };
   reportar();
   await conectar();
@@ -190,8 +196,17 @@ async function reiniciar(limpar) {
 async function conectar() {
   if (encerrando) return;
   const minha = ++geracao;
-  fs.mkdirSync(AUTH_DIR, { recursive: true });
-  const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+  // Sessão no banco do sistema: deploys e reinícios do Railway não derrubam a conexão
+  let auth;
+  try {
+    auth = await useBancoAuthState(AUTH_DIR);
+  } catch (e) {
+    console.warn('[sessão]', e.message, '— tentando de novo em 15 s');
+    setTimeout(() => { if (minha === geracao) conectar(); }, 15_000);
+    return;
+  }
+  authAtual = auth;
+  const { state, saveCreds } = auth;
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
   sock = makeWASocket({
     auth: state,
@@ -224,7 +239,11 @@ async function conectar() {
       console.log('[conexão] fechada', codigo, saiu ? '(sessão encerrada no celular)' : '');
       estado = { status: 'desconectado', numero: null, qr: null, codigo: null, erroCodigo: null };
       reportar();
-      if (saiu) fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+      if (saiu) {
+        // Sessão encerrada no celular: apaga a sessão salva para gerar QR novo
+        await limparSessao().catch(() => {});
+        fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+      }
       setTimeout(() => { if (minha === geracao) conectar(); }, saiu ? 2000 : 5000);
     }
   });
@@ -243,5 +262,11 @@ http.createServer((req, res) => {
   res.end(JSON.stringify({ ok: true, status: estado.status }));
 }).listen(PORT, () => console.log(`menina-whatsapp ouvindo na porta ${PORT}`));
 
-process.on('SIGTERM', () => { encerrando = true; sock?.end?.(undefined); process.exit(0); });
+process.on('SIGTERM', async () => {
+  encerrando = true;
+  // Grava o que faltar da sessão antes de o Railway desligar o contêiner
+  await authAtual?.descarregar().catch(() => {});
+  sock?.end?.(undefined);
+  process.exit(0);
+});
 conectar().catch(e => { console.error(e); process.exit(1); });
