@@ -30,7 +30,15 @@ export async function GET() {
     prisma.meninaMemoria.findMany({ orderBy: { criadoEm: 'desc' }, take: 200 }),
   ]);
 
-  return NextResponse.json({ config: configPublica(config), contatos, grupos, acoes, conversas, consumo, memorias });
+  const ultimoErro = await prisma.meninaAcao.findFirst({
+    where: { ferramenta: 'erro_claude', criadoEm: { gte: new Date(Date.now() - 7 * 86400000) } },
+    orderBy: { criadoEm: 'desc' },
+    select: { resultado: true, parametros: true, criadoEm: true },
+  });
+  const ultimoSucesso = await prisma.meninaConsumo.findFirst({ orderBy: { criadoEm: 'desc' }, select: { criadoEm: true } });
+  // Só mostra o erro se ele for mais novo que a última resposta bem-sucedida
+  const erroAtual = ultimoErro && (!ultimoSucesso || ultimoErro.criadoEm > ultimoSucesso.criadoEm) ? ultimoErro : null;
+  return NextResponse.json({ config: configPublica(config), contatos, grupos, acoes, conversas, consumo, memorias, ultimoErro: erroAtual });
 }
 
 export async function POST(req: NextRequest) {

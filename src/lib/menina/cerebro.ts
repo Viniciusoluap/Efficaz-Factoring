@@ -28,6 +28,8 @@ export interface EntradaMenina {
   texto: string;
   imagens?: { mediaType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif'; base64: string }[];
   tipo?: 'texto' | 'imagem' | 'audio';
+  /** Só para testes (botão Testar e autoteste): outro motor/chave e funcionar mesmo com a Menina desligada */
+  teste?: { modelo?: string; apiKey?: string };
 }
 
 const fmtHora = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -62,32 +64,47 @@ export function clienteAnthropic(apiKey: string) {
   return new Anthropic({ apiKey, timeout: 45_000, maxRetries: 1 });
 }
 
-// A API aceita no máximo 20 ferramentas com strict: true. O modo estrito fica nas que gravam ou calculam
-// (argumentos precisam vir exatos); as consultas simples vão sem ele. A ordem é estável (cache de prompt).
-const LIMITE_STRICT = 20;
-const PRIORIDADE_STRICT = new Set([
-  'criar_operacao', 'prorrogar_titulo', 'registrar_pagamento_parcial', 'dar_baixa_titulo', 'agendar_lembrete',
-  'simular_operacao', 'simular_prorrogacao', 'calculadora', 'calcular_d2', 'dias_uteis', 'lembrar', 'esquecer',
-]);
-
+// Ferramentas sem o modo estrito (strict): a API limita o modo estrito (20 ferramentas e 24 parâmetros opcionais)
+// e as ferramentas já conferem os dados no servidor. A ordem é estável (cache de prompt).
 export function montarFerramentas(): Anthropic.Tool[] {
   const todas = [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ESCRITA, ...FERRAMENTAS_MEMORIA];
-  let usados = 0;
   return todas.map((f, i) => {
-    const { strict: _s, ...resto } = f;
-    const estrita = PRIORIDADE_STRICT.has(f.name) && usados < LIMITE_STRICT;
-    if (estrita) usados++;
-    const t: Anthropic.Tool = estrita ? { ...resto, strict: true } : resto;
-    return i === todas.length - 1 ? { ...t, cache_control: { type: 'ephemeral' } } : t;
+    const { strict: _s, ...t } = f;
+    return i === todas.length - 1 ? { ...t, cache_control: { type: 'ephemeral' as const } } : t;
   });
+}
+
+/** Guarda o erro exato (painel mostra) e avisa o admin no WhatsApp, no máximo 1 vez por hora */
+async function registrarErroClaude(modelo: string, status: number | undefined, detalhe: string, e: EntradaMenina) {
+  try {
+    await prisma.meninaAcao.create({
+      data: {
+        ferramenta: 'erro_claude', solicitante: e.teste ? 'Teste' : e.autor, canal: e.canal,
+        parametros: { modelo, status: status ?? null }, resultado: { erro: detalhe.slice(0, 1000) }, sucesso: false,
+      },
+    });
+    if (e.teste || status === 429) return;
+    const hora = new Date().toISOString().slice(0, 13);
+    const novo = await prisma.meninaAviso.createMany({ data: [{ chave: `erro_claude:${hora}` }], skipDuplicates: true });
+    const admin = novo.count ? await prisma.meninaContato.findFirst({ where: { papel: 'ADMIN', ativo: true } }) : null;
+    if (admin) {
+      await prisma.meninaComando.create({
+        data: { tipo: 'enviar', dados: { para: admin.telefone, texto: `⚠️ A Menina não conseguiu responder (erro ${status ?? '?'} da API do Claude). Veja em Configurações › Menina › Registro de ações e use o botão Testar.` } },
+      });
+    }
+  } catch (x) {
+    console.error('[menina] falha ao registrar erro', x);
+  }
 }
 
 export async function responder(e: EntradaMenina): Promise<{ resposta: string; custoUsd: number; ferramentas: string[] }> {
   const config = await lerConfig();
-  if (!config.ativa) throw new MeninaIndisponivel('A Menina está desligada. O administrador pode ligá-la em Configurações › Menina.');
-  if (!config.anthropicApiKey) throw new MeninaIndisponivel('A chave da API do Claude ainda não foi cadastrada em Configurações › Menina.');
+  const apiKey = e.teste?.apiKey || config.anthropicApiKey;
+  if (!config.ativa && !e.teste) throw new MeninaIndisponivel('A Menina está desligada. O administrador pode ligá-la em Configurações › Menina.');
+  if (!apiKey) throw new MeninaIndisponivel('A chave da API do Claude ainda não foi cadastrada em Configurações › Menina.');
 
-  const modelo = motorValido(config.modelo) ? config.modelo : MODELO_PADRAO;
+  const modeloPedido = e.teste?.modelo || config.modelo;
+  const modelo = motorValido(modeloPedido) ? modeloPedido : MODELO_PADRAO;
   const esforco = (ESFORCOS as readonly string[]).includes(config.esforco) ? config.esforco : 'medium';
   const preco = tabelaPrecos(config.precos)[modelo];
 
@@ -155,7 +172,7 @@ export async function responder(e: EntradaMenina): Promise<{ resposta: string; c
 
   const ctx: Contexto = { solicitante: e.autor, papel: e.papel, canal: e.canal, conversaChave: e.conversaChave, memorias };
   const ferramentas = montarFerramentas();
-  const client = clienteAnthropic(config.anthropicApiKey);
+  const client = clienteAnthropic(apiKey);
   const uso: Uso = { entrada: 0, saida: 0, cacheLeitura: 0, cacheEscrita: 0 };
   const usadas: string[] = [];
   const inicio = Date.now();
@@ -204,12 +221,16 @@ export async function responder(e: EntradaMenina): Promise<{ resposta: string; c
     }
   } catch (err) {
     const status = err instanceof Anthropic.APIError ? err.status : undefined;
-    console.error('[menina] erro na API do Claude', status, err instanceof Error ? err.message : err);
+    const detalhe = err instanceof Error ? err.message : String(err);
+    console.error('[menina] erro na API do Claude', status, detalhe);
+    await registrarErroClaude(modelo, status, detalhe, e);
+    if (e.teste) throw new MeninaIndisponivel(`Erro da API do Claude (${status ?? 'sem status'}): ${detalhe.slice(0, 300)}`);
     if (status === 401) throw new MeninaIndisponivel('A chave da API do Claude foi recusada. Confira em Configurações › Menina.');
     if (status === 429) throw new MeninaIndisponivel('Muitas mensagens em pouco tempo (limite da API). Tente de novo em um minuto.');
     if (status === 400 && /credit|billing|balance/i.test(String((err as Error).message))) {
       throw new MeninaIndisponivel('A conta da API do Claude está sem crédito. Adicione crédito no console da Anthropic.');
     }
+    if (status === 400) throw new MeninaIndisponivel('A Menina está com um problema de configuração. O administrador foi avisado.');
     throw new MeninaIndisponivel('Não consegui falar com o Claude agora. Tente de novo em instantes.');
   } finally {
     const custo = custoUsd(uso, preco);
@@ -241,14 +262,23 @@ export async function responder(e: EntradaMenina): Promise<{ resposta: string; c
   return { resposta, custoUsd: custoUsd(uso, preco), ferramentas: usadas };
 }
 
-/** Chamada mínima para testar a chave e o modelo */
+/**
+ * Teste completo (botão Testar): o mesmo pedido de uma conversa real — prompt, todas as ferramentas, pensamento,
+ * esforço — com uma pergunta que exige a calculadora. Não deixa rastro de conversa.
+ */
 export async function testarChave(apiKey: string, modelo: string) {
-  const client = clienteAnthropic(apiKey);
-  const r = await client.messages.create({
-    model: (motorValido(modelo) ? modelo : MODELO_PADRAO) as Anthropic.Model,
-    max_tokens: 64,
-    output_config: { effort: 'low' },
-    messages: [{ role: 'user', content: 'Responda só: ok' }],
-  });
-  return r.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map(b => b.text).join('').trim();
+  const chave = `teste:${Date.now()}`;
+  try {
+    const r = await responder({
+      conversaChave: chave, canal: 'SISTEMA', autor: 'Teste do painel', papel: 'ADMIN',
+      texto: 'Teste técnico: use a calculadora e me diga a taxa anual equivalente a 4% ao mês.',
+      teste: { modelo, apiKey },
+    });
+    if (!r.ferramentas.includes('calculadora')) {
+      return { ok: false, texto: `O Claude respondeu, mas não usou a calculadora: "${r.resposta.slice(0, 120)}"` };
+    }
+    return { ok: true, texto: r.resposta.slice(0, 200), custoUsd: r.custoUsd };
+  } finally {
+    await prisma.meninaConversa.deleteMany({ where: { chave } }).catch(() => {});
+  }
 }
