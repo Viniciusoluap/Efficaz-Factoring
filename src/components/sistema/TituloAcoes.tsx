@@ -48,6 +48,8 @@ export default function TituloAcoes({ dados }: { dados: DadosTitulo }) {
     try {
       const cfg = await fetch('/api/configuracoes').then(lerJson).catch(() => null);
       await gerarContratoPDF(dados, cfg ?? undefined);
+    } catch (e) {
+      alert(`Não foi possível gerar o contrato: ${e instanceof Error ? e.message : 'erro desconhecido'}`);
     } finally {
       setLoadingPdf(false);
     }

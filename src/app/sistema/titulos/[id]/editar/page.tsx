@@ -172,8 +172,10 @@ export default function EditarTituloPage() {
       });
       if (!res.ok) throw new Error((await res.json()).error ?? 'Erro ao salvar.');
       if (operacaoId) {
+        router.refresh();
         router.push(`/sistema/operacoes/${operacaoId}`);
       } else {
+        router.refresh();
         router.push(`/sistema/titulos/${id}`);
       }
     } catch (err) {

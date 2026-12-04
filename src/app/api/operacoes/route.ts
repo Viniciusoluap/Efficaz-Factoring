@@ -98,8 +98,10 @@ export async function POST(req: NextRequest) {
 
     // Número sequencial baseado no maior existente; retenta em caso de colisão (unique)
     for (let tentativa = 0; tentativa < 5; tentativa++) {
-      const ultima = await prisma.operacao.findFirst({ orderBy: { numero: 'desc' }, select: { numero: true } });
-      const proximo = (parseInt(ultima?.numero?.replace(/\D/g, '') || '0', 10) || 0) + 1 + tentativa;
+      // Maior número pelo valor numérico (ordenar o texto "OP-xxxxx" falharia depois de OP-99999)
+      const rows = await prisma.$queryRaw<{ max: number | null }[]>`
+        SELECT MAX(CAST(NULLIF(regexp_replace(numero, '[^0-9]', '', 'g'), '') AS INTEGER)) AS max FROM operacoes`;
+      const proximo = (Number(rows[0]?.max) || 0) + 1 + tentativa;
       const numero = `OP-${String(proximo).padStart(5, '0')}`;
       try {
         const operacao = await prisma.$transaction(async (tx) => {

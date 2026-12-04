@@ -278,6 +278,7 @@ export default function NovoTituloPage() {
       }
       await res.json();
       limparRascunho();
+      router.refresh();
       router.push(operacaoId ? `/sistema/operacoes/${operacaoId}` : '/sistema/titulos');
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Erro ao salvar.');

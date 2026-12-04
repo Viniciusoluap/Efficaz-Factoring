@@ -51,6 +51,7 @@ export default function EditarClientePage() {
         body: JSON.stringify(form),
       });
       if (!res.ok) throw new Error((await res.json()).error ?? 'Erro ao salvar.');
+      router.refresh();
       router.push('/sistema/clientes');
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Erro.');

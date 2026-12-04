@@ -53,6 +53,8 @@ export default function OperacaoAcoes({ operacao, titulosPDF, titulosFornecedor,
     try {
       const cfg = await fetch('/api/configuracoes').then(lerJson).catch(() => null);
       await gerarContratoOperacaoPDF(operacao, titulosPDF, cfg ?? undefined);
+    } catch (e) {
+      alert(`Não foi possível gerar o contrato: ${e instanceof Error ? e.message : 'erro desconhecido'}`);
     } finally {
       setLoadingPdf(false);
     }
@@ -63,6 +65,8 @@ export default function OperacaoAcoes({ operacao, titulosPDF, titulosFornecedor,
     try {
       const cfg = await fetch('/api/configuracoes').then(lerJson).catch(() => null);
       await gerarContratoFornecedorPDF(operacao, titulosFornecedor, cfg ?? undefined);
+    } catch (e) {
+      alert(`Não foi possível gerar o contrato do fornecedor: ${e instanceof Error ? e.message : 'erro desconhecido'}`);
     } finally {
       setLoadingPdfForn(false);
     }
@@ -82,8 +86,12 @@ export default function OperacaoAcoes({ operacao, titulosPDF, titulosFornecedor,
     const res = await fetch(`/api/operacoes/${operacaoId}`, { method: 'DELETE' });
     setLoadingDel(false);
     if (res.ok) {
-      router.push('/sistema/titulos');
       router.refresh();
+      router.push('/sistema/titulos');
+    } else {
+      const b = await res.json().catch(() => ({}));
+      setConfirmando(false);
+      alert(b.error === 'Acesso negado.' ? 'Só o administrador pode excluir operações.' : (b.error ?? 'Erro ao excluir a operação.'));
     }
   };
 

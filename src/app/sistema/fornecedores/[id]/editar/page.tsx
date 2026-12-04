@@ -47,6 +47,7 @@ export default function EditarFornecedorPage() {
         body: JSON.stringify(form),
       });
       if (!res.ok) throw new Error((await res.json()).error ?? 'Erro ao salvar.');
+      router.refresh();
       router.push('/sistema/fornecedores');
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Erro.');

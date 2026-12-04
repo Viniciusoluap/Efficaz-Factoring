@@ -68,11 +68,14 @@ export default function PortalSolicitacoesPage() {
 
     try {
       const res = await fetch('/api/portal/upload', { method: 'POST', body: formData });
-      if (!res.ok) throw new Error('Falha no upload');
-      const { url } = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? 'Falha no upload');
+      const { url } = data;
       setArquivos(prev => prev.map(a => a.id === arq.id ? { ...a, status: 'done', url } : a));
-    } catch {
+    } catch (e) {
       setArquivos(prev => prev.map(a => a.id === arq.id ? { ...a, status: 'error' } : a));
+      // Mostra o motivo (ex.: arquivo acima de 4 MB ou tipo não permitido)
+      alert(`${arq.file.name}: ${e instanceof Error ? e.message : 'falha no upload'}`);
     }
   };
 

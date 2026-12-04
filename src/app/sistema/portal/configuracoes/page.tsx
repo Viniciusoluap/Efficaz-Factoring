@@ -48,7 +48,7 @@ export default function PortalConfiguracoesPage() {
       formData.append('pasta', 'fotos-perfil');
 
       const res = await fetch('/api/portal/upload', { method: 'POST', body: formData });
-      if (!res.ok) throw new Error('Erro ao fazer upload da foto.');
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Erro ao fazer upload da foto.');
       const { url } = await res.json();
 
       // Salva automaticamente no perfil
