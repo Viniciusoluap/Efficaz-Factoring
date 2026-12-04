@@ -81,8 +81,9 @@ export async function responder(e: EntradaMenina): Promise<{ resposta: string; c
   });
   const historico = montarHistorico(anteriores.reverse());
 
+  const textoUsuario = e.texto || (e.imagens?.length ? '(imagem sem legenda)' : '(sem texto)');
   await prisma.meninaMensagem.create({
-    data: { conversaId: conversa.id, papel: 'user', autor: e.autor, tipo: e.tipo ?? (e.imagens?.length ? 'imagem' : 'texto'), texto: e.texto || '(sem texto)' },
+    data: { conversaId: conversa.id, papel: 'user', autor: e.autor, tipo: e.tipo ?? (e.imagens?.length ? 'imagem' : 'texto'), texto: textoUsuario },
   });
 
   const conteudoAtual: Anthropic.ContentBlockParam[] = [
@@ -90,7 +91,7 @@ export async function responder(e: EntradaMenina): Promise<{ resposta: string; c
       type: 'image' as const,
       source: { type: 'base64' as const, media_type: img.mediaType, data: img.base64 },
     })),
-    { type: 'text', text: `${cabecalho(e)}\n${e.texto || '(sem texto)'}` },
+    { type: 'text', text: `${cabecalho(e)}\n${e.tipo === 'audio' ? '(áudio transcrito) ' : ''}${textoUsuario}` },
   ];
   // Mantém alternância: se o histórico terminar em user (resposta anterior falhou), junta
   const mensagens: Anthropic.MessageParam[] = [...historico];

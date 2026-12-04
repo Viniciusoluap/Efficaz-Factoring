@@ -2,7 +2,7 @@
 // para a Menina no sistema Efficaz. Roda no Railway (precisa ficar ligado o tempo todo).
 import http from 'node:http';
 import fs from 'node:fs';
-import makeWASocket, { DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion, isJidGroup, Browsers } from 'baileys';
+import makeWASocket, { DisconnectReason, useMultiFileAuthState, fetchLatestBaileysVersion, isJidGroup, Browsers, downloadMediaMessage } from 'baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
 import { enviarStatus, enviarMensagem } from './ponte.js';
@@ -57,6 +57,22 @@ async function atualizarGrupos() {
   }
 }
 
+// Fotos e áudios vão para o sistema (o áudio é transcrito lá, com a chave guardada no banco)
+const MAX_MIDIA = 3 * 1024 * 1024; // a Vercel aceita até ~4,5 MB por pedido (base64 cresce 33%)
+async function baixarMidia(msg, m, tipo) {
+  const info = tipo === 'imagem' ? m.imageMessage : tipo === 'audio' ? m.audioMessage : null;
+  if (!info) return null;
+  if (Number(info.fileLength || 0) > MAX_MIDIA) return { erro: 'grande' };
+  try {
+    const buf = await downloadMediaMessage(msg, 'buffer', {}, { logger: log, reuploadRequest: sock.updateMediaMessage });
+    if (buf.length > MAX_MIDIA) return { erro: 'grande' };
+    return { mimetype: (info.mimetype || '').split(';')[0] || (tipo === 'imagem' ? 'image/jpeg' : 'audio/ogg'), base64: buf.toString('base64') };
+  } catch (e) {
+    console.warn('[mídia]', e.message);
+    return { erro: 'download' };
+  }
+}
+
 // ─── Mensagens: uma fila por conversa, para responder na ordem ──────────────
 const filas = new Map();
 function enfileirar(chave, tarefa) {
@@ -91,6 +107,7 @@ async function tratar(msg) {
     texto: textoDe(m),
     mencionouMenina: mencionou,
     respondeuMenina: respondeu,
+    midia: tipo === 'imagem' || tipo === 'audio' ? await baixarMidia(msg, m, tipo) : null,
   };
 
   enfileirar(jid, async () => {
