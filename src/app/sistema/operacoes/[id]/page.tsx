@@ -157,6 +157,8 @@ export default async function OperacaoDetalhePage({ params }: { params: { id: st
           titulosXLS={titulosXLS}
           operacaoId={operacao.id}
           isPaga={isPaga}
+          temBoletos={operacao.titulos.some(t => t.tipo === 'BOLETO' || t.tipo === 'PROMISSORIA')}
+          boletoConfigurado={boletoConfigurado}
         />
       </div>
 

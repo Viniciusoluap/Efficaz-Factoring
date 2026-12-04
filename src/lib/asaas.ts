@@ -79,7 +79,7 @@ async function chamar<T = any>(cfg: AsaasConfig, metodo: string, caminho: string
 /** Acha o cliente no Asaas pelo CPF/CNPJ ou cria — sempre com as notificações do Asaas desligadas */
 export async function clientePorDocumento(cfg: AsaasConfig, nome: string, cpfCnpj: string): Promise<string> {
   const doc = cpfCnpj.replace(/\D/g, '');
-  if (doc.length !== 11 && doc.length !== 14) throw new ErroAsaas(`CPF/CNPJ do sacado inválido (${cpfCnpj}).`);
+  if (doc.length !== 11 && doc.length !== 14) throw new ErroAsaas(`CPF/CNPJ do pagador inválido (${cpfCnpj || 'vazio'}).`);
   const lista = await chamar<{ data: { id: string; deleted?: boolean }[] }>(cfg, 'GET', `/customers?cpfCnpj=${doc}&limit=10`);
   const existente = (lista.data ?? []).find(c => !c.deleted);
   if (existente) return existente.id;
@@ -103,9 +103,9 @@ export interface BoletoEmitido {
 
 export async function emitirBoleto(
   cfg: AsaasConfig,
-  titulo: { id: string; numero: string; sacadoNome: string; sacadoCpfCnpj: string; valor: number; dataVencimento: Date },
+  titulo: { id: string; numero: string; pagadorNome: string; pagadorDocumento: string; valor: number; dataVencimento: Date },
 ): Promise<BoletoEmitido> {
-  const customer = await clientePorDocumento(cfg, titulo.sacadoNome, titulo.sacadoCpfCnpj);
+  const customer = await clientePorDocumento(cfg, titulo.pagadorNome, titulo.pagadorDocumento);
   const cobranca = await chamar<{ id: string; bankSlipUrl?: string; invoiceUrl?: string }>(cfg, 'POST', '/payments', {
     customer,
     billingType: 'BOLETO',
