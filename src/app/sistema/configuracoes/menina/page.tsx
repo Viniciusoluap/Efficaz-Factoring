@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import {
   Sparkles, Save, AlertCircle, CheckCircle, KeyRound, Cpu, Phone, Plus, Trash2, MessageSquareText,
-  BarChart3, History, ArrowLeft, Loader2, PlugZap, Smartphone, RefreshCw, Unplug, Users, Copy, ShieldAlert, Mic,
+  BarChart3, History, ArrowLeft, Loader2, PlugZap, Smartphone, RefreshCw, Unplug, Users, Copy, ShieldAlert, Mic, BellRing,
 } from 'lucide-react';
 import { formatarDataHoraBR } from '@/lib/datas';
 
@@ -21,6 +21,12 @@ const FERRAMENTA_LABEL: Record<string, string> = {
   listar_operacoes: 'Listou operações', vencimentos: 'Consultou vencimentos', resumo_periodo: 'Resumo do período',
   ver_cliente: 'Consultou cliente', ver_fornecedor: 'Consultou fornecedor', simular_operacao: 'Simulou operação',
   simular_prorrogacao: 'Simulou prorrogação', calcular_d2: 'Calculou D+2', dias_uteis: 'Contou dias úteis', calculadora: 'Calculadora HP 12C',
+  criar_operacao: 'Preparou operação (aguardando SIM)', prorrogar_titulo: 'Preparou prorrogação (aguardando SIM)',
+  registrar_pagamento_parcial: 'Preparou pagamento parcial (aguardando SIM)', dar_baixa_titulo: 'Preparou baixa (aguardando SIM)',
+  agendar_lembrete: 'Preparou lembrete (aguardando SIM)', lembretes: 'Enviou lembretes de vencimento',
+  'executou:criar_operacao': '✅ Criou operação', 'executou:prorrogar_titulo': '✅ Prorrogou título',
+  'executou:registrar_pagamento_parcial': '✅ Registrou pagamento parcial', 'executou:dar_baixa_titulo': '✅ Deu baixa',
+  'executou:agendar_lembrete': '✅ Agendou lembrete',
 };
 
 function formatarTelefone(e164: string) {
@@ -61,7 +67,7 @@ export default function MeninaConfigPage() {
       if (!r.ok) throw new Error(d?.error || `Erro ${r.status}`);
       setDados(d);
       const c = d.config;
-      setForm({ ativa: c.ativa, modelo: c.modelo, esforco: c.esforco, textoExterno: c.textoExterno });
+      setForm({ ativa: c.ativa, modelo: c.modelo, esforco: c.esforco, textoExterno: c.textoExterno, lembreteHorarios: c.lembreteHorarios, lembreteDias: c.lembreteDias, lembreteDestino: c.lembreteDestino });
       setPrecos(c.precos);
       setGrupos(d.grupos.map((g: any) => ({ jid: g.jid, nome: g.nome })));
       const admin = d.contatos.filter((x: any) => x.papel === 'ADMIN');
@@ -411,6 +417,36 @@ export default function MeninaConfigPage() {
             className="flex items-center gap-1.5 text-sm font-medium text-blue-600 hover:text-blue-700">
             <Plus className="w-4 h-4" /> Adicionar operador
           </button>
+        </div>
+      </div>
+
+      {/* Lembretes */}
+      <div className={card}>
+        <h2 className="font-semibold text-gray-700 flex items-center gap-2"><BellRing className="w-4 h-4" /> Lembretes no WhatsApp</h2>
+        <p className="text-xs text-gray-500">
+          Nos horários abaixo (Brasília) a Menina manda a agenda de vencimentos e pergunta sobre os títulos vencidos em aberto:
+          "venceu, já recebeu?". Com <strong>SIM</strong>, ela dá baixa (LIQUIDADO). O mesmo aviso não se repete no mesmo dia.
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className="text-xs font-semibold text-gray-600">Horários
+            <input className={`${inputCls} mt-1`} value={form.lembreteHorarios} onChange={e => set('lembreteHorarios', e.target.value)} placeholder="08:00,14:00" />
+          </label>
+          <label className="text-xs font-semibold text-gray-600">Avisar com antecedência de (dias)
+            <input className={`${inputCls} mt-1`} value={form.lembreteDias} onChange={e => set('lembreteDias', e.target.value)} placeholder="0,1,3" />
+          </label>
+        </div>
+        <div className="flex flex-wrap gap-4 text-sm text-gray-700">
+          {(['ADMIN', 'OPERADOR'] as const).map(p => {
+            const lista = String(form.lembreteDestino || '').split(',').filter(Boolean);
+            const marcado = lista.includes(p);
+            return (
+              <label key={p} className="flex items-center gap-2">
+                <input type="checkbox" checked={marcado}
+                  onChange={() => set('lembreteDestino', (marcado ? lista.filter(x => x !== p) : [...lista, p]).join(','))} />
+                {p === 'ADMIN' ? 'Administrador recebe' : 'Operadores recebem'}
+              </label>
+            );
+          })}
         </div>
       </div>
 

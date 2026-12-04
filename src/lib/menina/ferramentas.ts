@@ -11,6 +11,7 @@ import {
 } from '@/lib/calculos';
 import { hojeBR, diaBR, diasEntre, somarDias, inicioDoDiaBR, limitesMesBR, limitesAnoBR, formatarDataBR, ehFeriado } from '@/lib/datas';
 import { calcular, OPERACOES_CALCULADORA, type OperacaoCalculadora } from '@/lib/hp12c';
+import { NOMES_ESCRITA, prepararAcao } from './acoes';
 
 export interface Contexto {
   solicitante: string;           // nome (e telefone, no WhatsApp) de quem pediu
@@ -779,7 +780,7 @@ async function acharPessoa(tipo: 'cliente' | 'fornecedor', texto: string) {
 
 /** Executa uma ferramenta, registra em MeninaAcao e devolve o texto para o Claude */
 export async function executarFerramenta(nome: string, entrada: unknown, ctx: Contexto): Promise<{ texto: string; erro: boolean }> {
-  const fn = executores[nome];
+  const fn: Executor | undefined = NOMES_ESCRITA.has(nome) ? (e, c) => prepararAcao(nome, e, c) : executores[nome];
   let resultado: unknown;
   let sucesso = true;
   if (!fn) {

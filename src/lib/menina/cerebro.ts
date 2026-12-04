@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma';
 import { formatarDataExtensoBR } from '@/lib/datas';
 import { lerConfig } from './config';
 import { FERRAMENTAS_LEITURA, executarFerramenta, type Contexto } from './ferramentas';
+import { FERRAMENTAS_ESCRITA, pendenciaAtual, ehSim, ehNao, executarPendencia, cancelarPendencia } from './acoes';
 import { PROMPT_SISTEMA_INTERNO } from './prompt';
 import { custoUsd, tabelaPrecos, motorValido, MODELO_PADRAO, ESFORCOS, type Uso } from './precos';
 
@@ -74,6 +75,24 @@ export async function responder(e: EntradaMenina): Promise<{ resposta: string; c
     update: {},
     create: { chave: e.conversaChave, canal: e.canal, titulo: e.autor },
   });
+  // Confirmação de ação pendente: decidida pelo código, sem passar pela IA
+  const pendencia = await pendenciaAtual(e.conversaChave, e.autor);
+  if (pendencia && e.texto && !e.imagens?.length && (ehSim(e.texto) || ehNao(e.texto))) {
+    await prisma.meninaMensagem.create({ data: { conversaId: conversa.id, papel: 'user', autor: e.autor, tipo: e.tipo ?? 'texto', texto: e.texto } });
+    let resposta: string;
+    if (ehSim(e.texto)) {
+      resposta = await executarPendencia(pendencia, e.canal);
+    } else {
+      await cancelarPendencia(pendencia.id);
+      resposta = pendencia.acao === 'dar_baixa_titulo'
+        ? 'Certo, não dei baixa. Quer que eu simule uma prorrogação? Me diga a nova data e a taxa.'
+        : 'Cancelado. Nada foi alterado.';
+    }
+    await prisma.meninaMensagem.create({ data: { conversaId: conversa.id, papel: 'assistant', autor: 'Menina', texto: resposta } });
+    await prisma.meninaConversa.update({ where: { id: conversa.id }, data: { atualizadoEm: new Date() } });
+    return { resposta, custoUsd: 0, ferramentas: [] };
+  }
+
   const anteriores = await prisma.meninaMensagem.findMany({
     where: { conversaId: conversa.id },
     orderBy: { criadoEm: 'desc' },
@@ -91,7 +110,10 @@ export async function responder(e: EntradaMenina): Promise<{ resposta: string; c
       type: 'image' as const,
       source: { type: 'base64' as const, media_type: img.mediaType, data: img.base64 },
     })),
-    { type: 'text', text: `${cabecalho(e)}\n${e.tipo === 'audio' ? '(áudio transcrito) ' : ''}${textoUsuario}` },
+    {
+      type: 'text',
+      text: `${cabecalho(e)}${pendencia ? `\n[Aguardando SIM/NÃO de ${e.autor} para: ${pendencia.resumo.split('\n')[0]}]` : ''}\n${e.tipo === 'audio' ? '(áudio transcrito) ' : ''}${textoUsuario}`,
+    },
   ];
   // Mantém alternância: se o histórico terminar em user (resposta anterior falhou), junta
   const mensagens: Anthropic.MessageParam[] = [...historico];
@@ -103,7 +125,7 @@ export async function responder(e: EntradaMenina): Promise<{ resposta: string; c
   }
 
   const ctx: Contexto = { solicitante: e.autor, papel: e.papel, canal: e.canal, conversaChave: e.conversaChave };
-  const ferramentas: Anthropic.Tool[] = FERRAMENTAS_LEITURA.map((f, i, arr) =>
+  const ferramentas: Anthropic.Tool[] = [...FERRAMENTAS_LEITURA, ...FERRAMENTAS_ESCRITA].map((f, i, arr) =>
     i === arr.length - 1 ? { ...f, cache_control: { type: 'ephemeral' } } : f,
   );
   const client = clienteAnthropic(config.anthropicApiKey);
